@@ -928,3 +928,131 @@ describe('project persistence', () => {
     expect(deps.removeBeforeUnload).toHaveBeenCalled()
   })
 })
+
+describe('multi-tab persistence', () => {
+  test('a secondary session cannot append, discard, or adopt a file until a successful recheck', async () => {
+    let available = false
+    const handle = makeHandle()
+    const deps = makeDeps(handle, {
+      tabs: {
+        tabId: 'secondary',
+        locks: {
+          request: async (name, _options, callback) => {
+            await Promise.resolve()
+            await callback(available ? { name, mode: 'exclusive' } : null)
+          },
+        },
+      },
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({
+      fileName: 'Shared.myrelith', persisted: false,
+      recoveryJournalId: 'primary-journal', recoveryCapturedAt: 123,
+    })
+    expect(useProjectSessionStore.getState().recoveryOwnership).toBe('checking')
+    useDocumentStore.getState().addTrack('video')
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(useProjectSessionStore.getState()).toMatchObject({
+      recoveryOwnership: 'conflict', multiTabConflictMessage: expect.stringMatching(/another tab/),
+      liveSaveEnabled: false, hasUnsavedChanges: true, lastRecoveryAt: null,
+    })
+    await expect(controller.saveAs()).resolves.toMatchObject({
+      status: 'downloaded', fileName: 'My edit copy.myrelith', liveSaveEnabled: false,
+    })
+    expect(deps.download).toHaveBeenCalledOnce()
+    expect(deps.pickSaveFile).not.toHaveBeenCalled()
+    await controller.pauseSession()
+    await controller.discardRecovery()
+    controller.resumeSession()
+    controller.takeOverRecoveryOwnership()
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(deps.appendRecoverySnapshot).not.toHaveBeenCalled()
+    expect(deps.deleteRecoveryJournal).not.toHaveBeenCalled()
+    expect(handle.createWritable).not.toHaveBeenCalled()
+    expect(useProjectSessionStore.getState().hasUnsavedChanges).toBe(true)
+
+    available = true
+    controller.takeOverRecoveryOwnership()
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(useProjectSessionStore.getState()).toMatchObject({
+      recoveryOwnership: 'owned', multiTabConflictMessage: null, liveSaveEnabled: false,
+    })
+    expect(deps.appendRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ journalId: 'recovery-journal-test' }),
+    )
+    expect(handle.createWritable).not.toHaveBeenCalled()
+    await controller.save()
+    expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith('recovery-journal-test')
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+  })
+
+  test('hiding releases ownership, restore rechecks before writing, and exit removes listeners', async () => {
+    const handle = makeHandle()
+    let held = false
+    let blocked = false
+    const deps = makeDeps(handle, {
+      tabs: {
+        tabId: 'a',
+        locks: {
+          request: async (name, _options, callback) => {
+            if (blocked) return callback(null)
+            held = true
+            await callback({ name, mode: 'exclusive' })
+            held = false
+          },
+        },
+      },
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({ fileName: null, persisted: false })
+    await controller.saveAs()
+    useDocumentStore.getState().addTrack('video')
+    expect(held).toBe(true)
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(held).toBe(false)
+    blocked = true
+    window.dispatchEvent(new Event('pageshow'))
+    useDocumentStore.getState().addTrack('audio')
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(useProjectSessionStore.getState().recoveryOwnership).toBe('conflict')
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+    expect(deps.appendRecoverySnapshot).not.toHaveBeenCalled()
+    blocked = false
+    controller.takeOverRecoveryOwnership()
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(held).toBe(true)
+    expect(deps.appendRecoverySnapshot).toHaveBeenCalledOnce()
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+    controller.suspendSession()
+    window.dispatchEvent(new Event('pageshow'))
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(held).toBe(false)
+    expect(useProjectSessionStore.getState().recoveryOwnership).toBe('unavailable')
+  })
+
+  test('teardown keeps the lock until a pending recovery write settles', async () => {
+    const write = deferred<void>()
+    const released = vi.fn()
+    const deps = makeDeps(makeHandle(), {
+      tabs: {
+        tabId: 'a',
+        locks: { request: async (name, _options, callback) => {
+          await callback({ name, mode: 'exclusive' })
+          released()
+        } },
+      },
+      appendRecoverySnapshot: vi.fn(() => write.promise),
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({ fileName: null, persisted: false })
+    await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    expect(deps.appendRecoverySnapshot).toHaveBeenCalledOnce()
+    controller.suspendSession()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).not.toHaveBeenCalled()
+    write.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toHaveBeenCalledOnce()
+  })
+})

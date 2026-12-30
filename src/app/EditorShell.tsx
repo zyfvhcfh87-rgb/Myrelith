@@ -19,6 +19,7 @@ import {
 } from 'react'
 import './layout.css'
 import Toolbar from '../ui/Toolbar'
+import MultiTabConflictNotice from '../ui/MultiTabConflictNotice'
 import ToolButtons from '../ui/ToolButtons'
 import MediaPool from '../ui/MediaPool'
 import Preview from '../ui/Preview'
@@ -228,6 +229,7 @@ export default function EditorShell({ closing }: EditorShellProps) {
 
   return (
     <EditorContextMenuHost closing={closing}>
+    <MultiTabConflictNotice />
     <div
       ref={shellRef}
       className="app-shell"

@@ -20,6 +20,7 @@ export type ProjectSessionPhase =
   | 'closing'
   | 'error'
 export type ProjectSavePhase = 'idle' | 'saving' | 'error'
+export type RecoveryOwnership = 'checking' | 'owned' | 'conflict' | 'unavailable'
 export type ProjectRecoveryPhase = 'idle' | 'saving' | 'error'
 
 export interface RelinkAssetSummary {
@@ -94,6 +95,8 @@ export interface ProjectSessionState {
   liveSaveEnabled: boolean
   lastSavedAt: number | null
   saveError: string | null
+  recoveryOwnership: RecoveryOwnership
+  multiTabConflictMessage: string | null
   recoveryPhase: ProjectRecoveryPhase
   lastRecoveryAt: number | null
   recoveryError: string | null
@@ -113,6 +116,8 @@ export const INITIAL_PROJECT_SESSION_STATE: Readonly<ProjectSessionState> =
     liveSaveEnabled: false,
     lastSavedAt: null,
     saveError: null,
+    recoveryOwnership: 'unavailable',
+    multiTabConflictMessage: null,
     recoveryPhase: 'idle',
     lastRecoveryAt: null,
     recoveryError: null,
