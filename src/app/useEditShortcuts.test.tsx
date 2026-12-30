@@ -20,6 +20,11 @@ import {
 } from '../state/projectSessionStore'
 import { useTransportStore } from '../state/transportStore'
 import { initSelectionReconciliation } from './selectionReconciliationController'
+import * as persistence from './projectPersistenceController'
+import { configureTransport, disposeTransport } from './transportController'
+import { attributeProject, ATTRIBUTE_ASSET_DESCRIPTOR } from '../test/clipAttributeFixtures'
+import { useMediaStore } from '../state/mediaStore'
+import { usePreferencesStore } from '../state/preferencesStore'
 import { useEditShortcuts } from './useEditShortcuts'
 
 function Host() {
@@ -270,39 +275,18 @@ describe('Delete — ripple delete the selection', () => {
     expect(doc().past).toHaveLength(1)
   })
 
-  test('deleting the primary preserves other selections through undo and redo', () => {
+  test('deletes the complete selection once, without resurrecting selection on undo', () => {
     render(<Host />)
-    transport().setSelectedClip('clipB')
-    transport().toggleClipSelection('clipA')
-    expect(transport()).toMatchObject({
-      selectedClipIds: ['clipB', 'clipA'],
-      selectedClipId: 'clipA',
-    })
-
+    transport().setClipSelection(['clipB', 'clipA'])
     key({ key: 'Delete' })
-
-    expect(doc().doc.tracks[0].clips.map((clip) => clip.id)).toEqual(['clipB'])
-    expect(transport()).toMatchObject({
-      selectedClipIds: ['clipB'],
-      selectedClipId: 'clipB',
-    })
+    expect(doc().doc.tracks[0].clips).toHaveLength(0)
+    expect(transport().selectedClipIds).toEqual([])
     expect(doc().past).toHaveLength(1)
-
     doc().undo()
-    expect(doc().doc.tracks[0].clips.map((clip) => clip.id)).toEqual([
-      'clipA',
-      'clipB',
-    ])
-    expect(transport()).toMatchObject({
-      selectedClipIds: ['clipB'],
-      selectedClipId: 'clipB',
-    })
-
+    expect(doc().doc.tracks[0].clips.map(clip => clip.id)).toEqual(['clipA', 'clipB'])
+    expect(transport().selectedClipIds).toEqual([])
     doc().redo()
-    expect(transport()).toMatchObject({
-      selectedClipIds: ['clipB'],
-      selectedClipId: 'clipB',
-    })
+    expect(doc().doc.tracks[0].clips).toHaveLength(0)
   })
 
   test('Backspace works too; no selection is a no-op', () => {
@@ -329,5 +313,108 @@ describe('Delete — ripple delete the selection', () => {
     }) // rejection kept the exact selection
     expect(doc().past).toHaveLength(0)
     expect(warnSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('everyday timeline shortcuts', () => {
+  test('Space plays on canvas and body while native and ARIA controls keep activation', async () => {
+    configureTransport({
+      createContext: () => ({ currentTime: 0, resume: async () => undefined }),
+      scheduleTick: () => 1, cancelTick: () => {}, subscribeDeviceChange: () => () => {},
+    })
+    const { container } = render(<Host />)
+    const space = (target: EventTarget) => target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    )
+    try {
+      for (const tag of ['button', 'a', 'select', 'summary', 'input', 'textarea', 'dialog']) {
+        const element = document.createElement(tag)
+        container.append(element)
+        expect(space(element)).toBe(true)
+      }
+      for (const role of ['button', 'checkbox', 'menuitem', 'tab', 'textbox', 'dialog']) {
+        const element = document.createElement('div')
+        element.setAttribute('role', role)
+        const child = document.createElement('span')
+        element.append(child)
+        container.append(element)
+        expect(space(child)).toBe(true)
+      }
+      const editable = document.createElement('div')
+      editable.setAttribute('contenteditable', 'true')
+      container.append(editable)
+      expect(space(editable)).toBe(true)
+      expect(transport().isPlaying).toBe(false)
+      const canvas = document.createElement('canvas')
+      container.append(canvas)
+      expect(space(canvas)).toBe(false)
+      expect(transport().isPlaying).toBe(true)
+      key({ key: ' ', repeat: true })
+      expect(transport().isPlaying).toBe(true)
+      expect(space(document.body)).toBe(false)
+      expect(transport().isPlaying).toBe(false)
+    } finally { await disposeTransport() }
+  })
+
+  test('Save and Save As preserve the gesture and do not split', () => {
+    const save = vi.spyOn(persistence, 'saveActiveProject').mockResolvedValue({ status: 'cancelled' })
+    const saveAs = vi.spyOn(persistence, 'saveActiveProjectAs').mockResolvedValue({ status: 'cancelled' })
+    render(<Host />)
+    transport().setPlayheadFrame(120)
+    expect(key({ key: 's', ctrlKey: true })).toBe(false)
+    expect(key({ key: 'S', metaKey: true, shiftKey: true })).toBe(false)
+    expect(save).toHaveBeenCalledOnce()
+    expect(saveAs).toHaveBeenCalledOnce()
+    expect(doc().past).toHaveLength(0)
+    save.mockRestore()
+    saveAs.mockRestore()
+  })
+
+  test('Program Home, End, snap, five-frame steps and strictly adjacent cuts across lanes', () => {
+    render(<Host />)
+    const prefs = usePreferencesStore.getState()
+    key({ key: 'n' })
+    expect(usePreferencesStore.getState().snappingEnabled).toBe(!prefs.snappingEnabled)
+    key({ key: 'n' })
+    key({ key: 'End' })
+    expect(transport().playheadFrame).toBe(239)
+    key({ key: 'ArrowLeft', shiftKey: true })
+    expect(transport().playheadFrame).toBe(234)
+    key({ key: 'ArrowRight', shiftKey: true })
+    expect(transport().playheadFrame).toBe(239)
+    key({ key: 'Home' })
+    expect(transport().playheadFrame).toBe(0)
+    for (const frame of [30, 100, 150, 200, 240]) {
+      key({ key: 'ArrowDown' })
+      expect(transport().playheadFrame).toBe(frame)
+    }
+    key({ key: 'ArrowUp' })
+    expect(transport().playheadFrame).toBe(200)
+  })
+
+  test('copy, paste and duplicate commit independently and project replacement clears the copy', () => {
+    const project = attributeProject()
+    doc().setProject(project)
+    useMediaStore.setState({ descriptors: new Map([['asset', ATTRIBUTE_ASSET_DESCRIPTOR]]) })
+    render(<Host />)
+    transport().setClipSelection(['source', 'first'])
+    expect(key({ key: 'c', ctrlKey: true })).toBe(false)
+    expect(doc().past).toHaveLength(0)
+    transport().setPlayheadFrame(320)
+    expect(key({ key: 'v', metaKey: true })).toBe(false)
+    expect(doc().past).toHaveLength(1)
+    expect(transport().selectedClipIds).toHaveLength(2)
+    expect(doc().doc.tracks[0].clips.slice(-2).map(c => c.timelineRange.startFrame)).toEqual([320, 420])
+    const snapshot = doc().retainedClipData
+    key({ key: 'd', ctrlKey: true })
+    expect(doc().past).toHaveLength(2)
+    expect(doc().doc.tracks[0].clips.slice(-2).map(c => c.timelineRange.startFrame)).toEqual([480, 580])
+    expect(doc().retainedClipData).toBe(snapshot)
+    doc().undo()
+    expect(doc().doc.tracks[0].clips).toHaveLength(5)
+    doc().setProject(project)
+    expect(doc().retainedClipData).toBeNull()
+    key({ key: 'v', ctrlKey: true })
+    expect(doc().past).toHaveLength(0)
   })
 })

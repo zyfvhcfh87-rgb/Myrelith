@@ -24,6 +24,7 @@ import {
   createSourceBoundsCatalog,
   type SourceBoundsCatalog,
 } from '../domain/crossfadePlan'
+import { nextShuttleStep } from '../domain/sourceMonitor'
 import { docDurationFrames } from '../domain/selectors'
 import { voiceoverCountInCues, voiceoverCountInWindow } from '../domain/voiceoverClock'
 import { audioSampleBoundary } from '../domain/time'
@@ -129,6 +130,7 @@ interface ControllerState {
   audioSession: TimelineAudioPlaybackSession | null
   audioLease: MediaResourceLease | null
   startupAbort: AbortController | null
+  playbackRate: number
   playGeneration: number
   audioPlanKey: string
   audioAssetsKey: string
@@ -166,6 +168,7 @@ const state: ControllerState = {
   audioSession: null,
   audioLease: null,
   startupAbort: null,
+  playbackRate: 1,
   playGeneration: 0,
   audioPlanKey: '',
   audioAssetsKey: '',
@@ -216,6 +219,17 @@ export function getPlaybackClockContext(): ClockContext {
 /** Last frame the playhead may rest on; 0 for an empty doc. */
 function lastFrame(): number {
   return Math.max(0, docDurationFrames(useDocumentStore.getState().doc) - 1)
+}
+
+/** Missing marks extend to the sequence boundaries. Ignore stale/inverted ranges. */
+function playbackRange(duration: number) {
+  const { loopPlayback, timelineInFrame, timelineOutExclusive } = useTransportStore.getState()
+  const loop = loopPlayback && state.playbackRate === 1 && duration > 0
+  const start = timelineInFrame ?? 0
+  const end = timelineOutExclusive ?? duration
+  if (loop && Number.isSafeInteger(start) && Number.isSafeInteger(end)
+    && start >= 0 && start < end && end <= duration) return { loop, start, end }
+  return { loop, start: 0, end: duration }
 }
 
 function warnAudio(message: string, cause: unknown): void {
@@ -422,14 +436,18 @@ function ensureEngine(): PlaybackEngine {
     },
     onEnded: () => {
       if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
-      cancelPlaybackWork()
-      useTransportStore.getState().setIsPlaying(false)
+      pause()
     },
   })
   state.unsubscribes.push(
     // A scrub gesture takes over the playhead — playback yields.
     useTransportStore.subscribe((s, prev) => {
       if (s.isScrubbing && !prev.isScrubbing) pause()
+      else if (!state.voiceover && s.isPlaying && state.playbackRate === 1 && (
+        s.loopPlayback !== prev.loopPlayback || (s.loopPlayback && (
+          s.timelineInFrame !== prev.timelineInFrame || s.timelineOutExclusive !== prev.timelineOutExclusive
+        ))
+      )) restartPlayback()
     }),
     useDocumentStore.subscribe((s, prev) => {
       if (state.voiceover && (s.project !== prev.project || s.activeSequenceId !== prev.activeSequenceId)) {
@@ -507,7 +525,10 @@ function startAdmittedPlayback(
     return
   }
 
-  const from = Math.min(durationFrames - 1, Math.max(0, fromFrame))
+  const { start, end, loop } = playbackRange(durationFrames)
+  const loopStartFrame = loop ? start : undefined
+  const from = loop && (fromFrame < start || fromFrame >= end)
+    ? start : Math.min(end - 1, Math.max(0, fromFrame))
   if (from !== transport.playheadFrame) transport.setPlayheadFrame(from)
   let engine: PlaybackEngine
   try {
@@ -538,7 +559,7 @@ function startAdmittedPlayback(
   )
   const runtimeGuards = captureAudioRuntimeGuards(
     doc,
-    from,
+    loopStartFrame ?? from,
     assets,
     catalog,
     mixPlan,
@@ -569,10 +590,12 @@ function startAdmittedPlayback(
     useTransportStore.getState().setIsPlaying(false)
   })
 
-  if (!hasAudioPlaybackContent(doc, from, catalog, mixPlan)) {
+  // Signed shuttle uses the same AudioContext clock but never schedules
+  // decoded audio at a mismatched speed.
+  if (state.playbackRate !== 1 || !hasAudioPlaybackContent(doc, loopStartFrame ?? from, catalog, mixPlan)) {
     state.startupAbort = null
     stopAudioMeter('unavailable', 'No audible audio at the playhead')
-    engine.start(from, durationFrames, doc.frameRate, context.currentTime)
+    engine.start(from, end, doc.frameRate, context.currentTime, state.playbackRate, loopStartFrame)
     return
   }
 
@@ -587,6 +610,8 @@ function startAdmittedPlayback(
       resolveAsset,
       {
         signal: abort.signal,
+        endFrameExclusive: end,
+        loopStartFrame,
         sourceBoundsCatalog: catalog,
         mixPlan,
         onWarning: (warning) => {
@@ -624,7 +649,7 @@ function startAdmittedPlayback(
     state.audioLease = lease
     adoptedLease = true
     startAudioMeter(generation, session)
-    engine.start(from, durationFrames, doc.frameRate, session.anchorTime)
+    engine.start(from, end, doc.frameRate, session.anchorTime, 1, loopStartFrame)
   })().catch((cause) => {
     if (
       abort.signal.aborted
@@ -634,7 +659,7 @@ function startAdmittedPlayback(
     state.startupAbort = null
     warnAudio('audio playback disabled; continuing with video', cause)
     stopAudioMeter('unavailable', 'Playback levels unavailable')
-    engine.start(from, durationFrames, doc.frameRate, context.currentTime)
+    engine.start(from, end, doc.frameRate, context.currentTime, state.playbackRate, loopStartFrame)
   }).finally(() => { if (!adoptedLease) lease.release() })
   state.tasks.track(playbackTask)
 }
@@ -675,6 +700,20 @@ function restartPlayback(): void {
  * playhead already rests at/after the last frame. No-op on an empty doc.
  */
 export function play(): void {
+  if (state.playbackRate !== 1 && useTransportStore.getState().isPlaying) pause()
+  playAtRate(1)
+}
+
+export function stepProgramShuttle(key: 'j' | 'k' | 'l'): void {
+  if (key === 'k' || state.voiceover) { pause(); return }
+  const current = useTransportStore.getState().isPlaying ? state.playbackRate : 0
+  const next = nextShuttleStep(current, key === 'j' ? -1 : 1)
+  if (current === next) return
+  if (current !== 0) pause()
+  playAtRate(next)
+}
+
+function playAtRate(rate: number): void {
   if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
   const source = useSourceMonitorStore.getState()
   const sourceWasPlaying = source.playbackOwner === 'source'
@@ -686,13 +725,13 @@ export function play(): void {
 
   const doc = useDocumentStore.getState().doc
   if (docDurationFrames(doc) <= 0) return
+  state.playbackRate = rate
   const last = lastFrame()
-
+  const range = playbackRange(last + 1)
   let from = transport.playheadFrame
-  if (from >= last) {
-    from = 0
-    transport.setPlayheadFrame(0)
-  }
+  if (rate < 0) from = from === 0 ? last : Math.min(from, last)
+  else if (from < range.start || from >= range.end || (!range.loop && from >= last)) from = range.start
+  if (from !== transport.playheadFrame) transport.setPlayheadFrame(from)
 
   transport.setIsPlaying(true)
   if (!sourceWasPlaying) {
@@ -733,6 +772,7 @@ export function play(): void {
 export function pause(): void {
   if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
   cancelPlaybackWork()
+  state.playbackRate = 1
   useTransportStore.getState().setIsPlaying(false)
 }
 
@@ -988,6 +1028,7 @@ export async function disposeTransport(): Promise<void> {
   state.meterSequence = 0
   state.meterSampleWindowSize = AUDIO_METER_FFT_SIZE
   useAudioMeterStore.getState().resetAudioMeter()
+  state.playbackRate = 1
   state.deps = realDeps
 
   await Promise.all([

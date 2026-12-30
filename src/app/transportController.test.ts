@@ -36,6 +36,7 @@ import {
   play,
   resetAudioMeterOverload,
   stepFrame,
+  stepProgramShuttle,
   togglePlayback,
 } from './transportController'
 import type { TransportDeps } from './transportController'
@@ -381,6 +382,9 @@ beforeEach(() => {
   useAudioMeterStore.getState().resetAudioMeter()
   useTransportStore.setState({
     playheadFrame: 0,
+    loopPlayback: false,
+    timelineInFrame: null,
+    timelineOutExclusive: null,
     isPlaying: false,
     isScrubbing: false,
     zoom: 1,
@@ -1676,5 +1680,89 @@ describe('speech retirement before Program starts and restarts', () => {
       await vi.waitFor(() => expect(transport().isPlaying).toBe(false))
       expect(fake.startAudio).not.toHaveBeenCalled()
     } finally { unregister(); warning.mockRestore() }
+  })
+})
+
+describe('Program shuttle and loop', () => {
+  test('signed shuttle follows only the shared clock, with no fast/reverse audio or leftover ticks', async () => {
+    useDocumentStore.getState().setDoc(makeAudibleDoc())
+    transport().setPlayheadFrame(60)
+    stepProgramShuttle('j')
+    fake.pump()
+    expect(transport().playheadFrame).toBe(60)
+    fake.clock.currentTime = 0.5
+    fake.pump()
+    expect(transport().playheadFrame).toBe(45)
+    stepProgramShuttle('j')
+    fake.clock.currentTime = 1
+    fake.pump()
+    expect(transport().playheadFrame).toBe(15)
+    expect(fake.startAudio).not.toHaveBeenCalled()
+    stepProgramShuttle('k')
+    expect(fake.pendingCount()).toBe(0)
+    const session = makeAudioSession(1)
+    fake.startAudio.mockResolvedValueOnce(session)
+    stepProgramShuttle('l')
+    await vi.waitFor(() => expect(fake.pendingCount()).toBe(1))
+    stepProgramShuttle('l')
+    fake.clock.currentTime = 1.5
+    fake.pump()
+    expect(transport().playheadFrame).toBe(45)
+    expect(session.stop).toHaveBeenCalledOnce()
+    transport().setIsScrubbing(true)
+    expect(fake.pendingCount()).toBe(0)
+    expect(transport().isPlaying).toBe(false)
+    transport().setIsScrubbing(false)
+    play()
+    expect(fake.startAudio).toHaveBeenCalledTimes(2)
+    expect(fake.deps.createContext).toHaveBeenCalledOnce()
+  })
+
+  test.each([
+    [null, null, 0, 120], [15, null, 15, 120], [null, 30, 0, 30],
+    [20, 35, 20, 35], [30, 30, 0, 120], [200, null, 0, 120], [8, 9, 8, 9],
+  ])('loops In %s Out %s exclusively', (timelineInFrame, timelineOutExclusive, start, end) => {
+    useTransportStore.setState({ loopPlayback: true, timelineInFrame, timelineOutExclusive })
+    play()
+    expect(transport().playheadFrame).toBe(start)
+    fake.clock.currentTime = (end! - start! - 1) / 30
+    fake.pump()
+    expect(transport().playheadFrame).toBe(end! - 1)
+    fake.clock.currentTime = (end! - start!) / 30
+    fake.pump()
+    expect(transport().playheadFrame).toBe(start)
+    expect(transport().isPlaying).toBe(true)
+    expect(fake.pendingCount()).toBe(1)
+    transport().setLoopPlayback(false)
+    fake.clock.currentTime += 5
+    fake.pump()
+    expect(transport().isPlaying).toBe(false)
+  })
+
+  test('audible loops share one session and anchor even after missed cycles', async () => {
+    useDocumentStore.getState().setDoc(makeAudibleDoc())
+    transport().setInOut({ startFrame: 12, durationFrames: 15 })
+    transport().setLoopPlayback(true)
+    const session = makeAudioSession(10)
+    fake.startAudio.mockResolvedValueOnce(session)
+    play()
+    await vi.waitFor(() => expect(fake.pendingCount()).toBe(1))
+    expect(fake.startAudio.mock.calls[0][4]).toMatchObject({ loopStartFrame: 12, endFrameExclusive: 27 })
+    fake.clock.currentTime = 10.4
+    fake.pump()
+    expect(transport().playheadFrame).toBe(24)
+    fake.clock.currentTime = 10.5
+    fake.pump()
+    expect(transport().playheadFrame).toBe(12)
+    fake.clock.currentTime = 20.1
+    fake.pump()
+    expect(transport().playheadFrame).toBe(15)
+    expect(fake.startAudio).toHaveBeenCalledOnce()
+    expect(fake.deps.createContext).toHaveBeenCalledOnce()
+    expect(session.stop).not.toHaveBeenCalled()
+    await pauseAndDrainPlayback()
+    expect(session.stop).toHaveBeenCalledOnce()
+    expect(fake.pendingCount()).toBe(0)
+    expect(fake.meterPendingCount()).toBe(0)
   })
 })

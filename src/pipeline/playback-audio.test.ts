@@ -2523,3 +2523,46 @@ describe('createWebAudioPlaybackOutput ownership', () => {
     }
   })
 })
+
+describe('continuous Program loop scheduling', () => {
+  test('short loops reuse decoded data and schedule past Out without an audible start lead', async () => {
+    const doc = makeDoc([makeTrack('A1', 'audio', [makeClip('sound', 0, 30)])])
+    const h = makePlaybackHarness({ lookaheadSeconds: 0.5 })
+    const { cursor } = makeCursor([decodedBuffer('sound', 0, 3)])
+    h.media.enqueue('asset-sound', cursor)
+    const session = await startTimelineAudioPlayback(h.context, doc, 3, h.resolveAsset,
+      { loopStartFrame: 2, endFrameExclusive: 4 }, h.deps)
+    expect(h.output.scheduled).toHaveLength(3)
+    for (const [index, time] of [0, 0.1, 0.3].entries()) {
+      const event = h.output.scheduled[index]
+      expect(event.when).toBeCloseTo(session.anchorTime + time)
+      expect(event.timelineStartTime).toBeCloseTo(index ? 0.2 : 0.3)
+      expect(event.duration).toBeCloseTo(index ? 0.2 : 0.1)
+    }
+    h.output.setTime(session.anchorTime + 40.1)
+    h.timers.runNext()
+    await vi.waitFor(() => expect(h.timers.pendingCount()).toBe(1))
+    expect(h.output.scheduled.length).toBeLessThan(8)
+    expect(h.media.requests).toHaveLength(1)
+    await session.stop()
+    expect(cursor.close).toHaveBeenCalledOnce()
+    expect(h.timers.pendingCount()).toBe(0)
+  })
+
+  test('long loops release the previous cursor and include earlier clips on the next pass', async () => {
+    const doc = makeDoc([makeTrack('A1', 'audio', [makeClip('first', 0, 5), makeClip('last', 10, 15)])])
+    const h = makePlaybackHarness({ lookaheadSeconds: 0.5 })
+    const tail = makeCursor([decodedBuffer('tail', 0, 1.5)]).cursor
+    const head = makeCursor([decodedBuffer('head', 0, 0.5)]).cursor
+    h.media.enqueue('asset-last', tail)
+    h.media.enqueue('asset-first', head)
+    const session = await startTimelineAudioPlayback(h.context, doc, 18, h.resolveAsset,
+      { loopStartFrame: 1, endFrameExclusive: 20 }, h.deps)
+    expect(tail.close).toHaveBeenCalledOnce()
+    expect(h.output.scheduled.map(event => event.clipId)).toEqual(['last', 'first'])
+    expect(h.output.scheduled[1].when).toBeCloseTo(session.anchorTime + 0.2)
+    expect(h.output.scheduled[1].timelineStartTime).toBeCloseTo(0.1)
+    await session.stop()
+    expect(head.close).toHaveBeenCalledOnce()
+  })
+})

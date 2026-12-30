@@ -30,7 +30,8 @@ import {
   getTransportResetRevision,
   useTransportStore,
 } from '../../state/transportStore'
-import { tracksInDisplayOrder } from '../../domain/selectors'
+import { usePreferencesStore } from '../../state/preferencesStore'
+import { timelineDisplayDurationFrames, tracksInDisplayOrder } from '../../domain/selectors'
 import {
   defaultTrackTargets,
   reconcileTrackTargets,
@@ -40,11 +41,12 @@ import Track from './Track'
 import TrackHeader from './TrackHeader'
 import Playhead from './Playhead'
 import AlignmentGuide from './AlignmentGuide'
-import { timelineDocumentRunwayFrames } from './timelineZoom'
+import { calculateTimelineZoomGeometry, clampTimelineZoom, timelineDocumentRunwayFrames } from './timelineZoom'
 import {
   calculateTimelineViewport,
   measureTimelineLaneWidth,
   planTimelineEdgeRebase,
+  planTimelineAnchor,
 } from './timelineViewport'
 import { setMediaVisualTimelineViewport } from '../../app/mediaVisualsController'
 import SelectionMarquee from './SelectionMarquee'
@@ -91,9 +93,12 @@ export default function Timeline() {
     if (!(scroller instanceof HTMLElement)) return
 
     let resetRevision = getTransportResetRevision()
+    let laneWidth = measureTimelineLaneWidth(scroller)
+    let pagingTo: number | null = null
+    const finishPaging = () => { pagingTo = null }
     const publishVisibleRange = () => {
       const transport = useTransportStore.getState()
-      const laneWidth = measureTimelineLaneWidth(scroller)
+      laneWidth = measureTimelineLaneWidth(scroller)
       const startFrame = transport.timelineOriginFrame
         + scroller.scrollLeft / transport.zoom
       setMediaVisualTimelineViewport({
@@ -121,12 +126,66 @@ export default function Timeline() {
       publishVisibleRange()
     }
 
+    const onWheel = (event: WheelEvent) => {
+      finishPaging()
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      if (!event.deltaY) return
+      const transport = useTransportStore.getState()
+      const doc = useDocumentStore.getState().doc
+      laneWidth = measureTimelineLaneWidth(scroller)
+      const { minZoom, maxZoom } = calculateTimelineZoomGeometry(
+        laneWidth, timelineDisplayDurationFrames(doc), doc.frameRate,
+      )
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? laneWidth : 1
+      const zoom = clampTimelineZoom(transport.zoom * Math.exp(-event.deltaY * unit * 0.003), minZoom, maxZoom)
+      if (zoom === transport.zoom) return
+      const laneLeft = scroller.getBoundingClientRect().left + scroller.clientLeft + scroller.clientWidth - laneWidth
+      const x = Math.min(laneWidth, Math.max(0, event.clientX - laneLeft))
+      // Keep sub-frame pixel precision here. Only the integer surface origin
+      // and the new zoom enter the store, never a fractional playhead.
+      const anchor = transport.timelineOriginFrame + (scroller.scrollLeft + x) / transport.zoom
+      const plan = planTimelineAnchor(timelineDocumentRunwayFrames(doc), zoom, laneWidth, anchor, x)
+      flushSync(() => {
+        transport.setZoom(zoom)
+        transport.setTimelineOriginFrame(plan.originFrame)
+      })
+      scroller.scrollLeft = plan.scrollLeft
+      publishVisibleRange()
+    }
+
     const unsubscribe = useTransportStore.subscribe((current, previous) => {
       const nextRevision = getTransportResetRevision()
       const resetChanged = nextRevision !== resetRevision
       if (resetChanged) {
         resetRevision = nextRevision
         scroller.scrollLeft = 0
+      }
+      if (current.isPlaying && !current.isScrubbing && laneWidth > 1
+        && (current.playheadFrame !== previous.playheadFrame || !previous.isPlaying)
+        && usePreferencesStore.getState().followPlayhead) {
+        const x = (current.playheadFrame - current.timelineOriginFrame) * current.zoom - scroller.scrollLeft
+        if (x < 0 || x >= laneWidth) {
+          const frameX = x + scroller.scrollLeft
+          const nearby = x >= -laneWidth && x < 2 * laneWidth
+          const anchor = laneWidth * (x < 0 && nearby ? 0.9 : 0.1)
+          const target = frameX - anchor
+          // Do not restart a native smooth scroll on every playback tick.
+          // A distant seek or wrap instead jumps straight to a fresh window.
+          if (pagingTo !== null && frameX >= pagingTo && frameX < pagingTo + laneWidth) return
+          if (nearby && target >= 0 && target <= scroller.scrollWidth - scroller.clientWidth
+            && typeof scroller.scrollTo === 'function' && 'onscrollend' in scroller
+            && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            pagingTo = target
+            scroller.scrollTo({ left: target, behavior: 'smooth' })
+          } else {
+            finishPaging()
+            const plan = planTimelineAnchor(timelineDocumentRunwayFrames(useDocumentStore.getState().doc),
+              current.zoom, laneWidth, current.playheadFrame, anchor)
+            scroller.scrollLeft = plan.scrollLeft
+            if (plan.originFrame !== current.timelineOriginFrame) current.setTimelineOriginFrame(plan.originFrame)
+          }
+        }
       }
       if (
         resetChanged
@@ -138,11 +197,15 @@ export default function Timeline() {
       ? new ResizeObserver(publishVisibleRange)
       : null
     resizeObserver?.observe(scroller)
+    scroller.addEventListener('scrollend', finishPaging)
+    scroller.addEventListener('wheel', onWheel, { passive: false })
     scroller.addEventListener('scroll', onScroll, { passive: true })
     publishVisibleRange()
     return () => {
       unsubscribe()
       resizeObserver?.disconnect()
+      scroller.removeEventListener('scrollend', finishPaging)
+      scroller.removeEventListener('wheel', onWheel)
       scroller.removeEventListener('scroll', onScroll)
       setMediaVisualTimelineViewport(null)
     }
@@ -170,7 +233,8 @@ export default function Timeline() {
       ref={rootRef}
       className={`timeline-root tool-${tool}`}
       data-testid="timeline-root"
-      onPointerDown={focusProgramMonitor}
+      onPointerDownCapture={focusProgramMonitor}
+      onFocus={focusProgramMonitor}
       data-timeline-origin-frame={viewport.originFrame}
       data-timeline-window-end-frame={viewport.endFrame}
       data-timeline-total-frames={viewport.totalFrames}

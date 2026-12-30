@@ -32,6 +32,7 @@ export const LEGACY_MEDIA_POOL_VIEW_STORAGE_KEY = 'webcut.media-pool-view:v1'
 interface PersistedPreferencesV1 {
   version: 1
   defaultStillImageDurationMicroseconds: number
+  followPlayhead: boolean
   snappingEnabled: boolean
 }
 
@@ -65,6 +66,7 @@ function parsePersistedPreferences(raw: string | null): PersistedPreferencesV1 |
       || !isValidStillImageDurationMicroseconds(
         record.defaultStillImageDurationMicroseconds,
       )
+      || (record.followPlayhead !== undefined && typeof record.followPlayhead !== 'boolean')
       || (record.snappingEnabled !== undefined
         && typeof record.snappingEnabled !== 'boolean')
     ) return null
@@ -74,6 +76,7 @@ function parsePersistedPreferences(raw: string | null): PersistedPreferencesV1 |
         record.defaultStillImageDurationMicroseconds,
       // Existing v1 records predate snapping. Missing means the safe product
       // default, while an explicit false survives restarts and the rebrand.
+      followPlayhead: record.followPlayhead ?? true,
       snappingEnabled: record.snappingEnabled ?? true,
     }
   } catch {
@@ -83,12 +86,14 @@ function parsePersistedPreferences(raw: string | null): PersistedPreferencesV1 |
 
 function serializePreferences(
   durationMicroseconds: number,
+  followPlayhead: boolean,
   snappingEnabled: boolean,
 ): string {
   const value: PersistedPreferencesV1 = {
     version: 1,
     defaultStillImageDurationMicroseconds: durationMicroseconds,
     snappingEnabled,
+    followPlayhead,
   }
   return JSON.stringify(value)
 }
@@ -222,6 +227,7 @@ export function initPreferencesPersistence(
         usePreferencesStore.setState({
           defaultStillImageDurationMicroseconds:
             persisted.defaultStillImageDurationMicroseconds,
+          followPlayhead: persisted.followPlayhead,
           snappingEnabled: persisted.snappingEnabled,
         })
       }
@@ -271,6 +277,7 @@ export function initPreferencesPersistence(
       (
         state.defaultStillImageDurationMicroseconds
         !== previous.defaultStillImageDurationMicroseconds
+        || state.followPlayhead !== previous.followPlayhead
         || state.snappingEnabled !== previous.snappingEnabled
       )
       && persistenceStorage !== null
@@ -280,6 +287,7 @@ export function initPreferencesPersistence(
           USER_PREFERENCES_STORAGE_KEY,
           serializePreferences(
             state.defaultStillImageDurationMicroseconds,
+            state.followPlayhead,
             state.snappingEnabled,
           ),
         )

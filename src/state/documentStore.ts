@@ -85,6 +85,7 @@ import {
 } from '../domain/timelineMarkers'
 import type {
   ClipAudioPatch,
+  ClipClipboard,
   ClipFramingOperationResult,
   ClipTransformPatch,
   ClipVisualPatch,
@@ -113,6 +114,8 @@ import {
   applyMotionTrackingWithResult,
   addTrack,
   insertClip,
+  deleteClips,
+  updateClipAudio,
   removeTransition,
   removeTrack,
   removeAudioEffect,
@@ -218,6 +221,11 @@ const HISTORY_LIMIT = 100
 /** The DocumentActions contract (see ARCHITECTURE.md, store contracts). */
 export interface DocumentState {
   /** Data-only clipboard retention ledger; shares immutable project records. */
+  retainedClipData: {
+    readonly clipboard: ClipClipboard
+    readonly paths: readonly EffectPathAnimationTrack[]
+    readonly titles: readonly TitleBudgetOwner[]
+  } | null
   retainedClipboardColorLuts: readonly PortableColorLut[]
   retainedAttributePathTracks: readonly EffectPathAnimationTrack[]
   retainedKeyPathTracks: readonly EffectPathAnimationTrack[]
@@ -422,6 +430,8 @@ export interface DocumentState {
    * Delete a clip and shift later clips on its track left to close the gap.
    * Linked partners follow (one entry); see domain/linking.
    */
+  deleteClips: (ids: readonly ClipId[], ripple: boolean) => void
+  updateClipAudio: (clipId: ClipId, patch: ClipAudioPatch) => void
   rippleDelete: (clipId: ClipId) => void
   /**
    * Commit one accepted three-point/sequence-edit plan. Rejected apply
@@ -730,10 +740,11 @@ function randomSequenceId(
 
 /** Session-owned retention, navigation and history that a project replacement clears. */
 function projectReplacementReset(): Pick<DocumentState,
-  | 'retainedClipboardColorLuts' | 'retainedAttributePathTracks' | 'retainedKeyPathTracks'
+  | 'retainedClipData' | 'retainedClipboardColorLuts' | 'retainedAttributePathTracks' | 'retainedKeyPathTracks'
   | 'retainedTitleClipboardOwners' | 'retainedTitleClipboardElements' | 'retainedTitleClipboardKeys'
   | 'sequenceNavigation' | 'past' | 'future'> {
   return {
+    retainedClipData: null,
     retainedClipboardColorLuts: [],
     retainedAttributePathTracks: [],
     retainedKeyPathTracks: [],
@@ -782,6 +793,7 @@ export const useDocumentStore = create<DocumentState>()((set) => {
       const { [ownerId]: _released, ...remaining } = state.retainedCaptionOwners
       return { retainedCaptionOwners: remaining }
     }),
+    retainedClipData: null,
     retainedClipboardColorLuts: [],
     retainedAttributePathTracks: [],
     retainedKeyPathTracks: [],
@@ -1214,6 +1226,8 @@ export const useDocumentStore = create<DocumentState>()((set) => {
     slideClip: edit(linkedSlideClip),
     moveClip: edit(linkedMoveClip),
     moveClips: edit(linkedMoveClips),
+    deleteClips: edit(deleteClips),
+    updateClipAudio: edit(updateClipAudio),
     rippleDelete: edit(linkedRippleDelete),
 
     applySequenceEdit: (plan, asset, catalog) =>

@@ -23,8 +23,10 @@ import {
   Minus,
   Plus,
   SlidersHorizontal,
+  Crosshair,
 } from '@phosphor-icons/react'
 import { timelineDisplayDurationFrames } from '../../domain/selectors'
+import { usePreferencesStore } from '../../state/preferencesStore'
 import { useDocumentStore } from '../../state/documentStore'
 import {
   getTransportResetRevision,
@@ -84,6 +86,7 @@ export default function TimelineZoomControls() {
   const pendingSliderPositionRef = useRef<number | null>(null)
   const pendingSliderResetRevisionRef = useRef(0)
 
+  const follow = usePreferencesStore((state) => state.followPlayhead)
   const zoom = useTransportStore((state) => state.zoom)
   const zoomMode = useTransportStore((state) => state.zoomMode)
   const customZoom = useTransportStore((state) => state.customZoom)
@@ -120,7 +123,7 @@ export default function TimelineZoomControls() {
       // new native width and apply the bounded physical scroll position.
       anchorRafRef.current = requestAnimationFrame(() => {
         anchorRafRef.current = 0
-        if (resetRevision !== getTransportResetRevision()) return
+        if (resetRevision !== getTransportResetRevision() || useTransportStore.getState().zoom !== newZoom) return
         const liveScroller = findTimelineScroller(rootRef.current)
         if (!liveScroller) return
         const livePlan = anchorPlan(
@@ -289,6 +292,16 @@ export default function TimelineZoomControls() {
       role="group"
       aria-label="Timeline zoom controls"
     >
+      <button
+        type="button"
+        className={`timeline-zoom-button${follow ? ' active' : ''}`}
+        title="Follow playhead during playback"
+        aria-label="Follow playhead"
+        aria-pressed={follow}
+        onClick={() => usePreferencesStore.getState().setFollowPlayhead(!follow)}
+      >
+        <Crosshair aria-hidden="true" size={16} weight="bold" />
+      </button>
       <button
         type="button"
         className={`timeline-zoom-button${zoomMode === 'full' ? ' active' : ''}`}

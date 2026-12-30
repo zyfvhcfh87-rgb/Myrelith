@@ -331,6 +331,13 @@ describe('editor command catalog', () => {
     expect(useTransportStore.getState().playheadFrame).toBe(10)
 
     expect(executeEditorCommand('source.mark-in').executed).toBe(true)
+    for (const [key, command] of [['j', 'shuttle-j'], ['k', 'shuttle-k'], ['l', 'shuttle-l'],
+      ['Home', 'jump-start'], ['End', 'jump-end']]) {
+      useTransportStore.getState().setFocusedMonitor('program')
+      expect(matchEditorCommandShortcut(new KeyboardEvent('keydown', { key }), 'edit')).toBe(`transport.${command}`)
+      useTransportStore.getState().setFocusedMonitor('source')
+      expect(matchEditorCommandShortcut(new KeyboardEvent('keydown', { key }), 'edit')).toBe(`source.${command}`)
+    }
     expect(matchEditorCommandShortcut(new KeyboardEvent('keydown', { key: 'l' }), 'edit'))
       .toBe('source.shuttle-l')
     expect(executeEditorCommand('source.shuttle-l').executed).toBe(true)
@@ -344,11 +351,11 @@ describe('editor command catalog', () => {
     expect(matchEditorCommandShortcut(
       new KeyboardEvent('keydown', { key: 'Home' }),
       'edit',
-    )).toBe('source.jump-start')
+    )).toBe('transport.jump-start')
     expect(matchEditorCommandShortcut(
       new KeyboardEvent('keydown', { key: 'End' }),
       'edit',
-    )).toBe('source.jump-end')
+    )).toBe('transport.jump-end')
     expect(resolveEditorCommand('source.jump-start')).toMatchObject({
       enabled: false,
       disabledReason: 'Open a source in the Source Monitor first.',

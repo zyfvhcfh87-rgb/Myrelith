@@ -91,3 +91,13 @@ describe('TransportBar', () => {
     expect(renders.mock.calls.length).toBe(before)
   })
 })
+
+test('Loop playback exposes its pressed state and resets with the sequence', () => {
+  render(<TransportBar />)
+  const loop = screen.getByRole('button', { name: 'Loop playback' })
+  expect(loop).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(loop)
+  expect(loop).toHaveAttribute('aria-pressed', 'true')
+  act(() => useTransportStore.getState().resetTransport())
+  expect(loop).toHaveAttribute('aria-pressed', 'false')
+})
