@@ -98,21 +98,19 @@ non-negotiable rules. Re-read it at the start of every coding session.
     `workers/render-protocol.ts` (types only, no runtime),
   - `workers/render.worker.ts` remains the sole browser wiring entry and may
     import only `pipeline/lensRemapWebgl.ts` and `pipeline/static-image.ts` to
-    construct the injected production backends. Its owned
-    `workers/renderWorker/core.ts` may import `pipeline/render.ts` (the pure
-    compositing core: imports domain/ only, no browser I/O — the render worker
-    is its runtime host, as `export.ts` is the finite export host),
-    `pipeline/colorGradingRuntime.ts` (one bounded lookup cache and disposable
-    task queue, shared with finite export; replacement waits for the serial
-    composite chain), `pipeline/lensRemap.ts` and `pipeline/lensRemapWebgl.ts` (the bounded
-    source-space WebGL2 contract/backend owned by that worker),
-    `pipeline/pixelEffectsWebgl.ts` (the optional pixel accelerator owned by
-    the worker and separately by each finite export sink),
-    `pipeline/static-image.ts` (the bounded browser/worker-safe still-image
-    inspection + decode boundary). The focused
-    `workers/renderWorker/contracts.ts` and `workers/renderWorker/state.ts`
-    collaborators may type-import only the corresponding render/lens/static
-    contracts they describe; they add no runtime pipeline edge,
+    construct the injected production backends. Within `workers/renderWorker/`,
+    only two collaborators may import pipeline modules at runtime.
+    `effectsAndScopes.ts` hosts `pipeline/render.ts` for preview and owns the
+    serial composite chain, the bounded grading cache and task queue from
+    `pipeline/colorGradingRuntime.ts`, the source-space WebGL2 contract and
+    backend from `pipeline/lensRemap.ts` and `pipeline/lensRemapWebgl.ts`,
+    and the optional accelerator from `pipeline/pixelEffectsWebgl.ts`.
+    Finite export owns separate instances of those resources.
+    `staticImages.ts` may import only `pipeline/static-image.ts` for bounded
+    still-image inspection, decode and resident-byte accounting.
+    `core.ts` and `pluginEffects.ts` may type-import only `pipeline/render.ts`.
+    `state.ts` may type-import render and static-image contracts, and
+    `contracts.ts` may type-import those plus the lens-remap WebGL backend,
   - `workers/motion-analysis.worker.ts` may import only
     `pipeline/motionAnalysisDecode.ts` (the bounded sequential decode and
     grayscale core) and `pipeline/motionAnalysisProtocol.ts` (its serializable

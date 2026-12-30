@@ -149,16 +149,20 @@ function boundaryViolations(edges: readonly ImportEdge[]): string[] {
       'pipeline/lensRemapWebgl.ts',
       'pipeline/static-image.ts',
     ])],
-    ['workers/renderWorker/core.ts', new Set([
+    ['workers/renderWorker/effectsAndScopes.ts', new Set([
       'pipeline/colorGradingRuntime.ts',
       'pipeline/lensRemap.ts',
       'pipeline/lensRemapWebgl.ts',
       'pipeline/pixelEffectsWebgl.ts',
       'pipeline/render.ts',
+    ])],
+    ['workers/renderWorker/staticImages.ts', new Set([
       'pipeline/static-image.ts',
     ])],
   ])
   const renderWorkerPipelineTypeImports = new Map<string, ReadonlySet<string>>([
+    ['workers/renderWorker/core.ts', new Set(['pipeline/render.ts'])],
+    ['workers/renderWorker/pluginEffects.ts', new Set(['pipeline/render.ts'])],
     ['workers/renderWorker/contracts.ts', new Set([
       'pipeline/lensRemapWebgl.ts',
       'pipeline/render.ts',
