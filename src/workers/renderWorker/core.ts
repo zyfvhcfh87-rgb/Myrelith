@@ -1,4 +1,5 @@
 import { ColorGradingRuntime, ColorGradingCancelledError, ColorGradingExecutionError, type ColorGradingFrame } from '../../pipeline/colorGradingRuntime'
+import { WebGl2PixelEffectsBackend } from '../../pipeline/pixelEffectsWebgl'
 import type { PortableColorLut } from '../../domain/colorLutCatalog'
 /**
  * Single render-worker resource owner.
@@ -59,6 +60,10 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
   let publishedCanvasPixelCapability: boolean | null = null
   let publishedLensCapabilityKey: string | null = null
   let lensBackend: WebGl2LensRemapBackend | null = null
+  const pixelEffectsGpu = env.createPixelEffectsCanvas ? new WebGl2PixelEffectsBackend({
+    createCanvas: env.createPixelEffectsCanvas,
+    retainedLensBytes: () => lensBackend?.retainedBytes() ?? 0,
+  }) : undefined
   let lensRemapProvider: LensRemapProvider | null = null
   let lensRemapAvailability: LensRemapAvailability | undefined
   let lensOwnerTerminal = false
@@ -517,6 +522,7 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
     const profile = currentPresentationProfile()
     if (!visible || !profile) return
     const { outputWidth, outputHeight } = profile
+    if (scratch && (scratch.width !== outputWidth || scratch.height !== outputHeight)) pixelEffectsGpu?.releaseStorage()
     const budget = renderWorkSurfaceBudget(outputWidth, outputHeight, {
       additionalOwnedBytes: gradingRuntime?.ledger().bytes ?? 0,
       lensReusableBytes: lensBackend?.retainedBytes() ?? 0,
@@ -680,6 +686,7 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
   }
 
   const transitionSurfaceProvider: TransitionSurfaceProvider = {
+    pixelEffectsGpu,
     get: (): TransitionSurfaces => {
       if (!scratch) throw new Error('transition surfaces requested before setDoc')
       if (!transitionLeg) {
@@ -1863,7 +1870,11 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
     compositeChain = compositeChain.then(() =>
       run().catch((error) => {
         if (error instanceof ColorGradingCancelledError) { postSuperseded(msg.requestId); return }
-        if (error instanceof ColorGradingExecutionError) { gradingRuntime?.dispose(); gradingRuntime = null }
+        if (error instanceof ColorGradingExecutionError) {
+          pixelEffectsGpu?.releaseStorage()
+          gradingRuntime?.dispose()
+          gradingRuntime = null
+        }
         if (error instanceof LensRemapUnavailableError) failLensOwner(error)
         env.post({
           type: 'error',
@@ -1897,7 +1908,12 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
         syncCanvases()
         break
       }
-      case 'setColorLuts': { supersede(); colorLuts = msg.catalog; break }
+      case 'setColorLuts': {
+        supersede()
+        pixelEffectsGpu?.releaseStorage()
+        colorLuts = msg.catalog
+        break
+      }
       case 'setDoc': {
         clearTextLayoutCaches([visibleCtx, scratchCtx, transitionLegCtx, transitionGroupCtx])
         const previousDoc = doc
@@ -1990,6 +2006,7 @@ export function createRenderWorkerCore(env: RenderWorkerEnv): {
           ],
         )
         clearTextLayoutCaches([visibleCtx, scratchCtx, transitionLegCtx, transitionGroupCtx])
+        pixelEffectsGpu?.dispose()
         gradingRuntime?.dispose(); gradingRuntime = null; colorLuts = []
         env.releaseStreamingBitmapSurface?.()
         throwIfRejected(results, 'Failed to close render worker')

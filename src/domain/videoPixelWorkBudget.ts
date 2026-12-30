@@ -4,7 +4,7 @@ import { DEFAULT_MASK_BEZIER_PATH, MASK_LIMITS, effectAnimationParameterSpec, ef
   type CanvasEffectStackResolution, type CanvasPixelEffect, type MaskParams } from './effectStack'
 import type { PixelEffectGeometry } from './effectPixels'
 import { prepareEffectPathAnimationTrack } from './maskPathAnimation'
-import { peakPixelStackWork, pixelStackWorkBudget, pixelWorkGeometryError,
+import { gpuPixelStage, pixelEffectsGpuSurfaceBytes, peakPixelStackWork, pixelStackWorkBudget, pixelWorkGeometryError,
   type PixelWorkBudget, type PixelWorkStage } from './pixelWorkBudget'
 import type { VideoEffectStagePlan } from './pluginVideoEffectStagePlan'
 import type { Clip, EffectAnimationTrack, EffectDescriptor, TimelineDoc } from './schema'
@@ -115,7 +115,7 @@ function maskPossibilities(clip: Clip | undefined, effect: EffectDescriptor,
  * cheaper isolated lane for masks that may execute alone at another frame.
  */
 export function documentPixelWorkBudget(doc: TimelineDoc, geometry: PixelEffectGeometry,
-  context: ColorGradingContext = EMPTY_COLOR_GRADING_CONTEXT): PixelWorkBudget {
+  context: ColorGradingContext = EMPTY_COLOR_GRADING_CONTEXT, reserveGpu = true): PixelWorkBudget {
   if (pixelWorkGeometryError(geometry)) return pixelStackWorkBudget([], geometry, 'shared-scratch')
   const stacks: WorkStack[] = []
   let grading = false
@@ -153,6 +153,13 @@ export function documentPixelWorkBudget(doc: TimelineDoc, geometry: PixelEffectG
         : resolveCanvasEffectStack(effects, true, true, context), clip, !title)
     }
   }
-  return peakPixelStackWork(stacks.map((stack) => pixelStackWorkBudget(stack.stages, geometry,
+  const cpu = peakPixelStackWork(stacks.map((stack) => pixelStackWorkBudget(stack.stages, geometry,
     stack.plugin ? 'plugin-stages' : 'shared-scratch', grading, stack.potentialReadback)))
+  // Program reserves the larger lane across edits/animation. Before CPU work
+  // the optional GPU owner drops its raster and textures. Only the CPU lookup
+  // cache remains live during GPU work, alongside the bounded upload cache.
+  if (!reserveGpu || !cpu.readbackBytes || !stacks.some(({ stages, potentialReadback }) =>
+    potentialReadback || stages.some(gpuPixelStage))) return cpu
+  return { ...cpu, peakAdditionalBytes: Math.max(cpu.peakAdditionalBytes,
+    pixelEffectsGpuSurfaceBytes(geometry) + 2 * cpu.gradingCacheBytes) }
 }

@@ -153,6 +153,7 @@ function boundaryViolations(edges: readonly ImportEdge[]): string[] {
       'pipeline/colorGradingRuntime.ts',
       'pipeline/lensRemap.ts',
       'pipeline/lensRemapWebgl.ts',
+      'pipeline/pixelEffectsWebgl.ts',
       'pipeline/render.ts',
       'pipeline/static-image.ts',
     ])],

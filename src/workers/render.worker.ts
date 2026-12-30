@@ -37,6 +37,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && typeof window === 'undefined') {
     createStreamingBitmap: (decoded) => orientedBitmaps.normalize(decoded),
     releaseStreamingBitmapSurface: () => orientedBitmaps.release(),
     createCanvas: (width, height) => new OffscreenCanvas(width, height),
+    createPixelEffectsCanvas: () => new OffscreenCanvas(1, 1),
     createLensRemapBackend: () => new WebGl2LensRemapBackend(),
     now: () => performance.now(),
     schedule: (callback) => setTimeout(callback, 0),

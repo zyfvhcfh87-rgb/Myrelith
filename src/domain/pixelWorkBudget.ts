@@ -4,7 +4,7 @@ import type { PixelEffectGeometry } from './effectPixels'
 import { isColorGradingPixel } from './colorGradingEffects'
 import { COLOR_LUT_LIMITS } from './colorLut'
 import { maskPixelWork } from './maskPixelWork'
-import { renderSurfaceBudget } from './renderSurfaceBudget'
+import { RENDER_SURFACE_BYTES_PER_PIXEL, renderSurfaceBudget } from './renderSurfaceBudget'
 import { spatialEffectScratchBytes } from './spatialEffectPixels'
 
 export type PixelWorkStage = CanvasPixelEffect | { readonly kind: 'plugin' }
@@ -107,4 +107,15 @@ export function peakPixelStackWork(budgets: readonly PixelWorkBudget[]): PixelWo
       budget.peakAdditionalBytes - budget.gradingCacheBytes + gradingCacheBytes),
     reason: null,
   }), EMPTY_WORK)
+}
+
+/** Shared by conservative document admission and exact per-stack GPU eligibility. */
+export function gpuPixelStage(stage: PixelWorkStage): boolean {
+  return stage.kind === 'color-adjust' || isColorGradingPixel(stage) || stage.kind === 'box-blur'
+    || stage.kind === 'sharpen' || stage.kind === 'vignette'
+}
+
+/** One default framebuffer plus two RGBA8 textures, the first also receives the upload. */
+export function pixelEffectsGpuSurfaceBytes(geometry: Pick<PixelEffectGeometry, 'surfaceWidth' | 'surfaceHeight'>): number {
+  return 3 * geometry.surfaceWidth * geometry.surfaceHeight * RENDER_SURFACE_BYTES_PER_PIXEL
 }

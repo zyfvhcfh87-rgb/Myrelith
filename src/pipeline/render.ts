@@ -1,4 +1,4 @@
-import { ColorGradingExecutionError, ColorGradingCancelledError, type ColorGradingFrame } from './colorGradingRuntime'
+import { ColorGradingExecutionError, ColorGradingCancelledError, type ColorGradingFrame, type ColorGradingRuntime } from './colorGradingRuntime'
 import { colorGradingPlanError, colorGradingPlanNeedsPixels } from '../domain/colorGradingBudget'
 import { videoPixelWorkBudget } from '../domain/videoPixelWorkBudget'
 import { renderWorkSurfaceBudget } from '../domain/renderSurfaceBudget'
@@ -80,12 +80,13 @@ import {
 } from '../domain/blendModes'
 import { probeCanvasBlendMode } from './blendModeCapabilities'
 import {
+  type CanvasPixelEffect,
   resolveCanvasEffectStack,
   resolvePostCompositeEffectStack,
   supportsCanvasEffectFilter,
   supportsCanvasEffectPixels,
 } from '../domain/effectStack'
-import { applyOrderedPixelEffectsToRgba } from '../domain/effectPixels'
+import { applyOrderedPixelEffectsToRgba, type PixelEffectGeometry } from '../domain/effectPixels'
 import type { VideoEffectStagePlan } from '../domain/pluginVideoEffectStagePlan'
 import {
   applyVideoEffectStagePlanToRgba,
@@ -226,6 +227,14 @@ export interface TransitionSurfaces {
  */
 export interface TransitionSurfaceProvider {
   get(): TransitionSurfaces
+  readonly pixelEffectsGpu?: PixelEffectsGpuProvider
+}
+
+/** Synchronous scratch loan. Null leaves the source untouched for CPU retry. */
+export interface PixelEffectsGpuProvider {
+  render(source: CanvasImageSource, effects: readonly CanvasPixelEffect[],
+    geometry: PixelEffectGeometry, runtime?: ColorGradingRuntime): CanvasImageSource | null
+  releaseStorage(): void
 }
 
 /** What one composite accomplished, in bottom-to-top track order. */
@@ -244,6 +253,7 @@ function correctedSourceForClip(
   clip: Readonly<Clip>,
   source: CanvasImageSource,
   provider: LensRemapProvider | null | undefined,
+  gpu?: PixelEffectsGpuProvider,
 ): CanvasImageSource {
   if ((clip.lensCorrection ?? null) === null) return source
   if (!provider) {
@@ -251,6 +261,7 @@ function correctedSourceForClip(
       'Manual lens correction is authored but unavailable in this renderer.',
     )
   }
+  gpu?.releaseStorage()
   return provider.remap(clip, source)
 }
 
@@ -295,6 +306,7 @@ export async function compositeFrame(
   const geometry = { surfaceWidth: presentation?.outputWidth ?? doc.width,
     surfaceHeight: presentation?.outputHeight ?? doc.height, projectWidth: doc.width, projectHeight: doc.height }
   const pixelWork = videoPixelWorkBudget(plan, geometry, gradingContext)
+  if (!pixelWork.readbackBytes) transitionSurfaceProvider.pixelEffectsGpu?.releaseStorage()
   // A preceding frame can leave the grading cache alive even when this frame
   // executes only masks/spatial effects. Count that actual retained owner too.
   const additionalOwnedBytes = pixelWork.peakAdditionalBytes
@@ -499,7 +511,7 @@ async function compositeAdmittedFrame(
       }
       try {
         await compositeVideoTrackBus(doc, ctx, transitionSurfaceProvider, item.trackEffects, item.blendMode, presentationScale, async (target, blend) => {
-          const correctedImage = correctedSourceForClip(clip, image, lensRemapProvider)
+          const correctedImage = correctedSourceForClip(clip, image, lensRemapProvider, transitionSurfaceProvider.pixelEffectsGpu)
           const effectStagePlan = request.effectStagePlan
           const plannedSurfaces = effectStagePlan?.requiresOrderedPixelPath
             ? orderedPixelSurfaces(transitionSurfaceProvider)
@@ -522,6 +534,7 @@ async function compositeAdmittedFrame(
                 doc,
                 item.frame,
                 grading,
+                transitionSurfaceProvider.pixelEffectsGpu,
               ),
             )
           } else if (
@@ -547,6 +560,7 @@ async function compositeAdmittedFrame(
                 size.height,
                 doc,
                 grading,
+                transitionSurfaceProvider.pixelEffectsGpu,
               ),
             )
           } else {
@@ -850,6 +864,7 @@ async function compositeTransitionGroup(
           request.clip,
           image,
           lensRemapProvider,
+          surfaceProvider.pixelEffectsGpu,
         )
         const orderedPixelPath = request.effectStagePlan?.requiresOrderedPixelPath === true
           && supportsCanvasEffectPixels(surfaces.leg.ctx)
@@ -886,6 +901,7 @@ async function compositeTransitionGroup(
             doc,
             timelineFrame,
             grading,
+            surfaceProvider.pixelEffectsGpu,
           )
         } else {
           await applyPixelEffectsToSurface(
@@ -895,6 +911,7 @@ async function compositeTransitionGroup(
             size.height,
             doc,
             grading,
+            surfaceProvider.pixelEffectsGpu,
           )
         }
 
@@ -927,7 +944,7 @@ async function compositeTransitionGroup(
     }
 
     if (ready.length === 0) return
-    await applyVideoBusToSurface(surfaces.group.ctx, trackEffects, doc, presentationScale, grading)
+    await applyVideoBusToSurface(surfaces.group.ctx, trackEffects, doc, presentationScale, grading, surfaceProvider.pixelEffectsGpu)
 
     blitSurface(destination, surfaces.group.canvas, size, doc, 1, blendMode)
     drawn.push(...ready)
@@ -1198,6 +1215,7 @@ async function compositeProceduralLayer(
         doc,
         timelineFrame,
         grading,
+        surfaceProvider.pixelEffectsGpu,
       )
     } else if (pixelCorrection) {
       await applyPixelEffectsToSurface(
@@ -1207,6 +1225,7 @@ async function compositeProceduralLayer(
         size.height,
         doc,
         grading,
+        surfaceProvider.pixelEffectsGpu,
       )
     }
 
@@ -1281,6 +1300,7 @@ async function applyPlannedEffectsToSurface(
   doc: Pick<TimelineDoc, 'width' | 'height' | 'frameRate'>,
   timelineFrame: number,
   grading?: ColorGradingFrame,
+  gpu?: PixelEffectsGpuProvider,
 ): Promise<void> {
   if (
     !supportsCanvasEffectPixels(ctx)
@@ -1289,6 +1309,8 @@ async function applyPlannedEffectsToSurface(
   ) {
     throw new Error('Canvas pixel access is unavailable for ordered effect composition')
   }
+  // Plugins own a single transactional working copy across the entire stack.
+  gpu?.releaseStorage()
   const pixelGrading = plan.stages.some((stage) => stage.kind === 'builtin' && stage.effect.enabled && isColorGradingType(stage.effect.type)) ? grading : undefined
   const imageData = readEffectPixels(ctx, width, height, pixelGrading)
   await applyVideoEffectStagePlanToRgba(imageData.data, plan, executor, {
@@ -1310,6 +1332,7 @@ async function applyPixelEffectsToSurface(
   height: number,
   doc: Pick<TimelineDoc, 'width' | 'height'>,
   grading?: ColorGradingFrame,
+  gpu?: PixelEffectsGpuProvider,
 ): Promise<void> {
   const resolution = resolveCanvasEffectStack(
     clip.effects,
@@ -1318,7 +1341,6 @@ async function applyPixelEffectsToSurface(
     grading?.context ?? EMPTY_COLOR_GRADING_CONTEXT,
   )
   if (resolution.pixelEffects.length === 0) return
-  const pixelGrading = resolution.pixelEffects.some(isColorGradingPixel) ? grading : undefined
   if (
     !supportsCanvasEffectPixels(ctx)
     || !ctx.getImageData
@@ -1326,15 +1348,9 @@ async function applyPixelEffectsToSurface(
   ) {
     throw new Error('Canvas pixel access became unavailable during effect composition')
   }
-  const imageData = readEffectPixels(ctx, width, height, pixelGrading)
-  await applySurfacePixelEffects(imageData.data, resolution.pixelEffects, {
-    surfaceWidth: width,
-    surfaceHeight: height,
-    projectWidth: doc.width,
-    projectHeight: doc.height,
-  }, grading)
-  grading?.check()
-  writeEffectPixels(ctx, imageData, pixelGrading)
+  await applySurfacePixelEffects(ctx, resolution.pixelEffects, {
+    surfaceWidth: width, surfaceHeight: height, projectWidth: doc.width, projectHeight: doc.height,
+  }, grading, gpu)
 }
 
 /**
@@ -1357,7 +1373,6 @@ async function compositePostCompositeAdjustment(
     grading?.context ?? EMPTY_COLOR_GRADING_CONTEXT,
   )
   if (resolution.pixelEffects.length === 0) return
-  const pixelGrading = resolution.pixelEffects.some(isColorGradingPixel) ? grading : undefined
   if (!destination.canvas) {
     throw new Error('destination canvas access is unavailable')
   }
@@ -1389,14 +1404,9 @@ async function compositePostCompositeAdjustment(
       surfaces.leg.ctx.restore()
     }
 
-    const imageData = readEffectPixels(surfaces.leg.ctx, size.width, size.height, pixelGrading)
-    await applySurfacePixelEffects(imageData.data, resolution.pixelEffects, {
-      surfaceWidth: size.width,
-      surfaceHeight: size.height,
-      projectWidth: doc.width,
-      projectHeight: doc.height,
-    }, grading)
-    writeEffectPixels(surfaces.leg.ctx, imageData, pixelGrading)
+    await applySurfacePixelEffects(surfaces.leg.ctx, resolution.pixelEffects, {
+      surfaceWidth: size.width, surfaceHeight: size.height, projectWidth: doc.width, projectHeight: doc.height,
+    }, grading, surfaceProvider.pixelEffectsGpu)
 
     blitSurface(
       destination,
@@ -1411,17 +1421,16 @@ async function compositePostCompositeAdjustment(
   }
 }
 
-/** One readback after source/plugin completion, borrowed until grading settles. */
-async function applyVideoBusToSurface(ctx: Composite2D, effects: readonly EffectDescriptor[], doc: TimelineDoc, scale: { readonly x: number; readonly y: number }, grading?: ColorGradingFrame): Promise<void> {
+/** Process the opacity-complete bus after all source/plugin work settles. */
+async function applyVideoBusToSurface(ctx: Composite2D, effects: readonly EffectDescriptor[], doc: TimelineDoc, scale: { readonly x: number; readonly y: number }, grading?: ColorGradingFrame, gpu?: PixelEffectsGpuProvider): Promise<void> {
   const resolution = resolveVideoBusEffects(effects, true, grading?.context ?? EMPTY_COLOR_GRADING_CONTEXT)
   if (resolution.pixelEffects.length === 0) return
-  const pixelGrading = resolution.pixelEffects.some(isColorGradingPixel) ? grading : undefined
   if (!ctx.getImageData || !ctx.putImageData) throw new VideoEffectStageExecutionError('Canvas pixel access is unavailable for video-bus effects.')
   const { width, height } = surfaceSize(doc, scale)
   try {
-    const data = readEffectPixels(ctx, width, height, pixelGrading)
-    await applySurfacePixelEffects(data.data, resolution.pixelEffects, { surfaceWidth: width, surfaceHeight: height, projectWidth: doc.width, projectHeight: doc.height }, grading)
-    writeEffectPixels(ctx, data, pixelGrading)
+    await applySurfacePixelEffects(ctx, resolution.pixelEffects, {
+      surfaceWidth: width, surfaceHeight: height, projectWidth: doc.width, projectHeight: doc.height,
+    }, grading, gpu)
   } catch (cause) { rethrowVideoEffectStageExecutionError(cause); throw new VideoEffectStageExecutionError('Video-bus pixel processing failed.', cause) }
 }
 
@@ -1442,7 +1451,7 @@ async function compositeVideoTrackBus(
       clearSurface(group.ctx, doc)
       await paint(group.ctx, NORMAL_BLEND_MODE)
     } finally { group.ctx.restore() }
-    await applyVideoBusToSurface(group.ctx, effects, doc, scale, grading)
+    await applyVideoBusToSurface(group.ctx, effects, doc, scale, grading, provider.pixelEffectsGpu)
     blitSurface(destination, group.canvas, surfaceSize(doc, scale), doc, 1, blend)
   } finally { releaseSurfacePixels(group.ctx, doc, scale) }
 }
@@ -1460,17 +1469,52 @@ async function compositeOpaqueVideoBus(doc: TimelineDoc, destination: Composite2
       leg.ctx.clearRect(0, 0, size.width, size.height)
       leg.ctx.drawImage(destination.canvas, 0, 0, size.width, size.height, 0, 0, size.width, size.height)
     } finally { leg.ctx.restore() }
-    await applyVideoBusToSurface(leg.ctx, effects, doc, scale, grading)
+    await applyVideoBusToSurface(leg.ctx, effects, doc, scale, grading, provider.pixelEffectsGpu)
     blitSurface(destination, leg.canvas, size, doc, 1, null)
   } finally { releaseSurfacePixels(leg.ctx, doc, scale) }
 }
 
-async function applySurfacePixelEffects(pixels: Uint8ClampedArray, effects: readonly import('../domain/effectStack').CanvasPixelEffect[], geometry: import('../domain/effectPixels').PixelEffectGeometry, grading?: ColorGradingFrame): Promise<void> {
-  if (effects.some(isColorGradingPixel)) {
-    if (!grading) throw new ColorGradingExecutionError('Color grading has no active render owner.')
-    await grading.runtime.apply(pixels, effects, geometry, grading.check)
-  } else applyOrderedPixelEffectsToRgba(pixels, effects, geometry)
+/** Scratch contexts have identity transforms here. Publish exactly once, synchronously,
+ * before a non-preserved WebGL drawing buffer can be invalidated. */
+async function applySurfacePixelEffects(
+  ctx: Composite2D,
+  effects: readonly CanvasPixelEffect[],
+  geometry: PixelEffectGeometry,
+  grading?: ColorGradingFrame,
+  gpu?: PixelEffectsGpuProvider,
+): Promise<void> {
+  const hasGrading = effects.some(isColorGradingPixel)
+  const pixelGrading = hasGrading ? grading : undefined
+  if (hasGrading && !grading) throw new ColorGradingExecutionError('Color grading has no active render owner.')
   grading?.check()
+  if (gpu && ctx.canvas && !ctx.isContextLost?.()) {
+    let output: CanvasImageSource | null = null
+    try {
+      output = gpu.render(ctx.canvas, effects, geometry, grading?.runtime)
+    } catch (error) {
+      // Preserve cancellation and authoritative grading failures, even with
+      // an injected provider that throws on a browser capability failure.
+      rethrowVideoEffectStageExecutionError(error)
+    }
+    if (output && !ctx.isContextLost?.()) {
+      grading?.check()
+      ctx.save()
+      try {
+        ctx.globalAlpha = 1
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(output, 0, 0)
+        return
+      } catch {
+        // A rejected source draw leaves the original scratch available for CPU retry.
+      } finally { ctx.restore() }
+    }
+  }
+  gpu?.releaseStorage()
+  const data = readEffectPixels(ctx, geometry.surfaceWidth, geometry.surfaceHeight, pixelGrading)
+  if (pixelGrading) await pixelGrading.runtime.apply(data.data, effects, geometry, pixelGrading.check)
+  else applyOrderedPixelEffectsToRgba(data.data, effects, geometry)
+  grading?.check()
+  writeEffectPixels(ctx, data, pixelGrading)
 }
 
 function readEffectPixels(ctx: Composite2D, width: number, height: number, grading?: ColorGradingFrame): ImageData {

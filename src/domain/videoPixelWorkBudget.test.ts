@@ -132,7 +132,9 @@ describe('shared frame and document pixel admission', () => {
       .toBe(PIXELS * 9 + COLOR_LUT_LIMITS.runtimeBytes)
     const { doc: plain } = fixture(), gradeOnly = structuredClone(plain)
     gradeOnly.tracks[0].clips[0].effects = [CURVE]
-    expect(peakPixelStackWork([documentPixelWorkBudget(plain, UHD), documentPixelWorkBudget(gradeOnly, UHD)]).peakAdditionalBytes)
+    expect(documentPixelWorkBudget(gradeOnly, UHD).peakAdditionalBytes)
+      .toBe(PIXELS * 12 + 2 * COLOR_LUT_LIMITS.runtimeBytes)
+    expect(peakPixelStackWork([documentPixelWorkBudget(plain, UHD, undefined, false), documentPixelWorkBudget(gradeOnly, UHD, undefined, false)]).peakAdditionalBytes)
       .toBe(PIXELS * 9 + COLOR_LUT_LIMITS.runtimeBytes)
   })
   test('grading in a sibling stack does not shorten the shared mask-then-spatial lifetime', () => {
