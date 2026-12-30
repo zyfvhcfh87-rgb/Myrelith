@@ -16,9 +16,9 @@
   overflow: auto;
   border: 1px solid rgb(255 255 255 / 11%);
   border-radius: 20px;
-  color: #eef2ff;
-  background: #121722;
-  box-shadow: 0 28px 90px rgb(0 0 0 / 55%);
+  color: var(--text-dialog-cool);
+  background: var(--bg-dialog-cool);
+  box-shadow: var(--shadow-dialog-deep);
 }
 
 .caption-editor-header,
@@ -44,7 +44,7 @@
 }
 
 .caption-editor-kicker {
-  color: #9e8cff;
+  color: var(--caption-kicker);
   font-size: 11px;
   font-weight: 750;
   letter-spacing: 0.1em;
@@ -59,12 +59,12 @@
   border: 1px solid rgb(255 255 255 / 12%);
   border-radius: 9px;
   color: inherit;
-  background: #1a2130;
+  background: var(--bg-dialog-cool-control);
 }
 
 .caption-editor :is(button, input, textarea, select):focus-visible,
 .caption-import-button:focus-within {
-  outline: 2px solid #af9dff;
+  outline: 2px solid var(--accent-violet-focus);
   outline-offset: 2px;
 }
 
@@ -77,8 +77,8 @@
 
 .caption-editor button:hover:not(:disabled),
 .caption-import-button:hover {
-  border-color: #8f7af4;
-  background: #252d40;
+  border-color: var(--accent-violet);
+  background: var(--caption-button-hover);
 }
 
 .caption-editor button:disabled {
@@ -98,7 +98,7 @@
 .caption-editor label {
   display: grid;
   gap: 5px;
-  color: #b9c1d4;
+  color: var(--caption-label);
   font-size: 12px;
 }
 
@@ -111,7 +111,7 @@
 
 .caption-import-button {
   display: inline-flex !important;
-  color: #eef2ff !important;
+  color: var(--text-dialog-cool) !important;
 }
 
 .caption-import-button input {
@@ -130,13 +130,13 @@
   margin: 12px 22px 0;
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .caption-track-settings legend,
 .caption-shift-controls legend {
   padding-inline: 6px;
-  color: #9ea8bd;
+  color: var(--caption-legend);
   font-size: 11px;
 }
 
@@ -153,7 +153,7 @@
 .caption-editor-body {
   display: grid;
   grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.15fr);
-  gap: 16px;
+  gap: var(--space-lg);
   padding: 16px 22px;
 }
 
@@ -173,7 +173,7 @@
 
 .caption-section-heading span,
 .caption-editor-footer {
-  color: #929cb2;
+  color: var(--caption-meta);
   font-size: 11px;
 }
 
@@ -190,7 +190,7 @@
 }
 
 .caption-cue-list:focus-visible {
-  box-shadow: 0 0 0 2px #8f7af4;
+  box-shadow: 0 0 0 2px var(--accent-violet);
 }
 
 .caption-cue-list button {
@@ -202,17 +202,17 @@
 }
 
 .caption-cue-list button[aria-selected='true'] {
-  border-color: #8f7af4;
-  background: #302b52;
+  border-color: var(--accent-violet);
+  background: var(--caption-selected-bg);
 }
 
 .caption-cue-list button[data-active='true'] {
-  box-shadow: inset 3px 0 #e0d8ff;
+  box-shadow: inset 3px 0 var(--caption-active-indicator);
 }
 
 #caption-selection-help {
   margin-top: 10px;
-  color: #b9c1d4;
+  color: var(--caption-label);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -242,7 +242,7 @@
 .caption-batch-tools p,
 .caption-style-tools p,
 .caption-reading-advisory p {
-  color: #b9c1d4;
+  color: var(--caption-label);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -250,7 +250,7 @@
 
 .caption-reading-advisory {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .caption-review-panel {
@@ -260,13 +260,13 @@
 }
 
 .caption-review-panel h3:focus {
-  outline: 2px solid #af9dff;
+  outline: 2px solid var(--accent-violet-focus);
   outline-offset: 4px;
 }
 
 .caption-review-rows {
   display: grid;
-  gap: 12px;
+  gap: var(--space-md);
   max-height: 42vh;
   overflow: auto;
   overscroll-behavior: contain;
@@ -275,7 +275,7 @@
 .caption-review-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space-md);
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 12%);
   border-radius: 10px;
@@ -296,7 +296,7 @@
   gap: 10px;
   position: sticky;
   bottom: 0;
-  background: #121722;
+  background: var(--bg-dialog-cool);
   padding-block: 8px;
 }
 
@@ -310,7 +310,7 @@
 .caption-import-panel .caption-review-panel { padding-inline: 0; }
 .caption-import-diagnostics { max-height: 24vh; overflow-y: auto; padding-left: 22px; }
 .caption-import-diagnostics li { margin-bottom: 8px; }
-.caption-import-fonts { display: grid; gap: 12px; margin-bottom: 14px; }
+.caption-import-fonts { display: grid; gap: var(--space-md); margin-bottom: 14px; }
 .caption-import-fonts label { display: grid; gap: 6px; }
 .caption-import-fonts select { max-width: 100%; }
 
@@ -349,7 +349,7 @@
 }
 
 .caption-danger {
-  color: #ffb4b4 !important;
+  color: var(--status-error) !important;
 }
 
 .caption-editor-footer {
@@ -359,7 +359,7 @@
 }
 
 .caption-editor-footer [role='status'] {
-  color: #c7d0e5;
+  color: var(--caption-status);
 }
 
 @media (max-width: 820px) {
