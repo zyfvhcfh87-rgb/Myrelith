@@ -102,10 +102,11 @@ npx playwright test tests/browser/portable-core-workflow.spec.ts
   executable was absent. No Firefox workflow ran. Safari 26+ remains untested
   and needs a manual macOS run. No browser was installed for this check.
 
+The toolbar now describes download-copy saving on both Save actions and in
+the reopened-project status when the writable-file picker is unavailable.
+
 ## Remaining work
 
 - Verify the live Firefox and macOS Safari 26+ inventory and workflow gates
   before considering any public support change.
-- Check toolbar hints on the portable path. Save and Save As tooltips and the
-  clean reopened status still describe in-place saving.
 - Playwright Firefox in CI and any README/CHANGELOG support edits remain open.

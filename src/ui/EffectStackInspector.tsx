@@ -130,13 +130,12 @@ function toggle(
 function updateAtFrame(
   clip: Clip,
   effect: EffectDescriptor,
-  playheadFrame: number,
   patch: Readonly<Record<string, EffectParamValue>>,
 ): void {
   useDocumentStore.getState().updateEffectParamsAtFrame(
     clip.id,
     effect.id,
-    playheadFrame,
+    useTransportStore.getState().playheadFrame,
     patch,
   )
 }
@@ -231,7 +230,6 @@ function MaskFields({
           onChange={(event) => updateAtFrame(
             clip,
             effect,
-            playheadFrame,
             { shape: event.target.value as MaskShape },
           )}
         >
@@ -257,7 +255,6 @@ function MaskFields({
               onCommit={(value) => updateAtFrame(
                 clip,
                 effect,
-                playheadFrame,
                 { [parameter]: value },
               )}
             />
@@ -277,7 +274,7 @@ function MaskFields({
         effect.params.invert === true,
         locked,
         `inspector-effect-mask-invert-${effect.id}`,
-        (invert) => updateAtFrame(clip, effect, playheadFrame, { invert }),
+        (invert) => updateAtFrame(clip, effect, { invert }),
       )}
       {clip.text !== undefined && (
         <span className="inspector-note">
@@ -300,12 +297,10 @@ function MaskFields({
 function ChromaKeyFields({
   clip,
   effect,
-  playheadFrame,
   locked,
 }: {
   clip: Clip
   effect: EffectDescriptor
-  playheadFrame: number
   locked: boolean
 }) {
   return (
@@ -320,7 +315,6 @@ function ChromaKeyFields({
           onChange={(event) => updateAtFrame(
             clip,
             effect,
-            playheadFrame,
             { color: event.target.value },
           )}
         />
@@ -341,7 +335,6 @@ function ChromaKeyFields({
             onCommit={(value) => updateAtFrame(
               clip,
               effect,
-              playheadFrame,
               { [parameter]: value },
             )}
           />
@@ -354,12 +347,10 @@ function ChromaKeyFields({
 function ColorFields({
   clip,
   effect,
-  playheadFrame,
   locked,
 }: {
   clip: Clip
   effect: EffectDescriptor
-  playheadFrame: number
   locked: boolean
 }) {
   const entries = [
@@ -387,7 +378,6 @@ function ColorFields({
             onCommit={(value) => updateAtFrame(
               clip,
               effect,
-              playheadFrame,
               { [parameter]: value },
             )}
           />
@@ -398,7 +388,7 @@ function ColorFields({
 }
 
 
-function SpatialFields({ clip, effect, playheadFrame, locked }: { clip: Clip; effect: EffectDescriptor; playheadFrame: number; locked: boolean }) {
+function SpatialFields({ clip, effect, locked }: { clip: Clip; effect: EffectDescriptor; locked: boolean }) {
   const kind = spatialEffectKind(effect.type)
   if (!kind || effect.version !== 1) return null
   const params = spatialEffectParams(kind, effect.params)
@@ -406,11 +396,11 @@ function SpatialFields({ clip, effect, playheadFrame, locked }: { clip: Clip; ef
     {Object.entries(SPATIAL_EFFECT_PARAMETERS[kind]).map(([parameter, spec]) => <div key={parameter} className="inspector-effect-parameter">
       <NumericField label={spec.label} value={Number(params[parameter])} min={spec.min} max={spec.max} step={spec.step}
         disabled={locked} testId={`inspector-effect-${kind}-${parameter}-${effect.id}`}
-        onCommit={(value) => updateAtFrame(clip, effect, playheadFrame, { [parameter]: value })} />
+        onCommit={(value) => updateAtFrame(clip, effect, { [parameter]: value })} />
       {clip.text === undefined && <EffectParameterAnimation clip={clip} effect={effect} parameter={parameter} spec={spec} />}
     </div>)}
     {(kind === 'drop-shadow' || kind === 'outline') && <label className="inspector-field"><span className="inspector-field-label">Effect color</span>
-      <input type="color" value={String(params.color)} disabled={locked} onChange={(event) => updateAtFrame(clip, effect, playheadFrame, { color: event.target.value })} />
+      <input type="color" value={String(params.color)} disabled={locked} onChange={(event) => updateAtFrame(clip, effect, { color: event.target.value })} />
     </label>}
   </div>
 }
@@ -539,10 +529,10 @@ export default function EffectStackInspector({
                         />
                       ) : undefined}
                     />
-                    <SpatialFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />
-                    {editableColor && <ColorFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />}
+                    <SpatialFields clip={clip} effect={effect} locked={locked} />
+                    {editableColor && <ColorFields clip={clip} effect={effect} locked={locked} />}
                     {editableMask && <MaskFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />}
-                    {editableChroma && <ChromaKeyFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />}
+                    {editableChroma && <ChromaKeyFields clip={clip} effect={effect} locked={locked} />}
                     <span className="inspector-note">{resolution.detail}</span>
                     <div className="inspector-effect-actions" aria-label={`${resolution.label} actions`}>
                       <button type="button" disabled={locked || index === 0} aria-label={`Move ${resolution.label} up`} onClick={() => store().reorderEffect(clip.id, effect.id, index - 1)}>Move up</button>

@@ -116,7 +116,7 @@ beforeEach(() => {
 describe('StabilizationEditor', () => {
   test('analyzes, exposes exact crop and zoom, previews, confirms replacement, and applies', async () => {
     const user = userEvent.setup()
-    render(<StabilizationEditor clip={clip()} locked={false} playheadFrame={20} />)
+    render(<StabilizationEditor clip={clip()} locked={false} />)
 
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Analyze' }))
@@ -141,13 +141,13 @@ describe('StabilizationEditor', () => {
 
   test('keeps locked controls discoverable and cancels without history', async () => {
     const user = userEvent.setup()
-    render(<StabilizationEditor clip={clip()} locked playheadFrame={10} />)
+    render(<StabilizationEditor clip={clip()} locked />)
     expect(screen.getByRole('button', { name: 'Analyze' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('Unlock this video track')
     expect(useDocumentStore.getState().past).toHaveLength(0)
 
     // A separate unlocked render proves the cancellation surface is wired.
-    const { unmount } = render(<StabilizationEditor clip={clip({ id: 'clip-2' })} locked={false} playheadFrame={10} />)
+    const { unmount } = render(<StabilizationEditor clip={clip({ id: 'clip-2' })} locked={false} />)
     mocks.analyze.mockReturnValueOnce(new Promise(() => undefined))
     await user.click(screen.getAllByRole('button', { name: 'Analyze' }).at(-1)!)
     await user.click(screen.getAllByRole('button', { name: 'Cancel' }).at(-1)!)
@@ -171,7 +171,7 @@ describe('StabilizationEditor', () => {
       },
     })
     useDocumentStore.getState().setDoc(doc(animated))
-    render(<StabilizationEditor clip={animated} locked={false} playheadFrame={20} />)
+    render(<StabilizationEditor clip={animated} locked={false} />)
 
     const remove = screen.getByRole('button', { name: 'Remove transform animation' })
     expect(remove).toHaveAccessibleDescription(
@@ -193,12 +193,12 @@ describe('StabilizationEditor', () => {
     const first = clip({ id: 'clip-a' })
     const second = clip({ id: 'clip-b' })
     const { rerender } = render(
-      <StabilizationEditor clip={first} locked={false} playheadFrame={20} />,
+      <StabilizationEditor clip={first} locked={false} />,
     )
 
     await user.click(screen.getByRole('button', { name: 'Analyze' }))
     expect(screen.getByRole('status')).toHaveTextContent('Analyzing locally')
-    rerender(<StabilizationEditor clip={second} locked={false} playheadFrame={20} />)
+    rerender(<StabilizationEditor clip={second} locked={false} />)
     expect(screen.getByRole('status')).toHaveTextContent('Analyze this clip')
 
     await act(async () => resolveAnalysis?.({ clipId: 'clip-a' }))

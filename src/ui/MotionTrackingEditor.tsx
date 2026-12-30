@@ -52,11 +52,9 @@ function previewTransform(
 export default function MotionTrackingEditor({
   clip,
   locked,
-  playheadFrame,
 }: {
   clip: Clip
   locked: boolean
-  playheadFrame: number
 }) {
   const doc = useDocumentStore((state) => state.doc)
   const descriptors = useMediaStore((state) => state.descriptors)
@@ -71,6 +69,7 @@ export default function MotionTrackingEditor({
   const [includeScale, setIncludeScale] = useState(true)
   const [replaceExisting, setReplaceExisting] = useState(false)
   const [preview, setPreview] = useState(false)
+  const playheadFrame = useTransportStore((state) => preview ? state.playheadFrame : null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [progress, setProgress] = useState(0)
   const [session, setSession] = useState<MotionTrackingSession | null>(null)
@@ -149,7 +148,7 @@ export default function MotionTrackingEditor({
   }, [attachmentKind, doc, includeScale, session, targetClipId])
 
   useEffect(() => {
-    if (!preview || !planned?.ok) {
+    if (playheadFrame === null || !planned?.ok) {
       clearOwnedPreview()
       return
     }
@@ -182,7 +181,7 @@ export default function MotionTrackingEditor({
       transform: previewTransform(target, planned.plan.tracks, playheadFrame),
       visual: clipVisualSettings(target),
     })
-  }, [doc, planned, playheadFrame, preview])
+  }, [doc, planned, playheadFrame])
 
   const pick = (nextKind: MotionTrackingKind): void => {
     if (lensCorrectionBlocksTracking) {
