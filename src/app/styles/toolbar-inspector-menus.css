@@ -5,28 +5,28 @@
 }
 
 .toolbar-menu-trigger[aria-expanded='true'] {
-  border-color: #749ee1;
-  background: #243954;
+  border-color: var(--border-control-active);
+  background: var(--bg-control-active);
 }
 
 .toolbar-menu [role='menu'] {
   position: fixed;
-  z-index: 100;
+  z-index: var(--layer-dialog);
   display: grid;
-  padding: 4px;
+  padding: var(--space-xs);
   min-width: 164px;
-  border: 1px solid #3c526e;
-  border-radius: 9px;
-  background: #132234;
-  box-shadow: 0 10px 24px #02091380;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
 }
 
 .toolbar-menu [role='menuitem'] {
   padding: 9px 12px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: transparent;
-  color: #e8eef7;
+  color: var(--text-primary);
   font: inherit;
   font-size: 12px;
   text-align: left;
@@ -34,19 +34,19 @@
 }
 
 .toolbar-menu [role='menuitem']:disabled {
-  color: #8396ad;
+  color: var(--text-muted);
   cursor: wait;
 }
 
 .toolbar-menu [role='menuitem']:enabled:hover,
 .toolbar-menu [role='menuitem']:focus {
-  background: #284465;
+  background: var(--bg-control-active);
 }
 
 .toolbar-menu [role='menuitem']:focus-visible,
 .inspector-group > :is(summary, button):focus-visible,
 .video-bus-inspector > summary:focus-visible {
-  outline: 2px solid #91bcff;
+  outline: 2px solid var(--border-focus-bright);
   outline-offset: -2px;
 }
 
@@ -82,7 +82,7 @@
 
 .contextual-inspector .inspector-clip-summary small,
 .contextual-inspector .inspector-empty-state {
-  color: #a7bbd3;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -103,7 +103,7 @@
 }
 
 .contextual-inspector .inspector-link-status {
-  color: #a4b9d1;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
@@ -125,19 +125,19 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: #101d2b;
+  background: var(--bg-surface);
 }
 
 .contextual-inspector .inspector-tabs button {
   flex: 1 0 auto;
   padding: 0 5px;
-  color: #b7c9df;
+  color: var(--text-action);
   font-size: 11px;
 }
 
 .contextual-inspector .inspector-tabs button:is(:hover, .active) {
-  color: #fff;
-  background: #203752;
+  color: var(--text-on-accent);
+  background: var(--bg-control-hover);
 }
 
 .inspector-tab-panel,
@@ -160,13 +160,13 @@
 .inspector-group > :is(summary, button),
 .contextual-inspector .video-bus-inspector > summary {
   box-sizing: border-box;
-  padding: 8px;
-  background: #192b40;
-  color: #dce8f6;
+  padding: var(--space-sm);
+  background: var(--bg-action);
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 650;
-  border: 1px solid #344961;
-  border-radius: 6px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
   text-align: left;
   cursor: pointer;
 }
