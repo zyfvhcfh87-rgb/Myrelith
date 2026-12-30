@@ -30,7 +30,7 @@ export interface SequenceEditCommandExtras {
 }
 
 function currentSourceBoundsCatalog(): SourceBoundsCatalog {
-  return createSourceBoundsCatalog(useMediaStore.getState().assets.values())
+  return createSourceBoundsCatalog(useMediaStore.getState().descriptors.values())
 }
 
 export function resolvedTrackTargets(): TrackTargets {

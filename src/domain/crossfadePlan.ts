@@ -507,8 +507,18 @@ export function resolveCrossfadeGeometry(
   track: Track,
   transition: Transition,
 ): CrossfadeGeometry | null {
-  const seam = resolveSeam(track, transition)
+  return crossfadeGeometry(resolveSeam(track, transition))
+}
+
+/** Resolve many windows against one track, retaining duplicate-id and adjacency checks. */
+export function createCrossfadeGeometryResolver(track: Track) {
+  const clips = createTrackClipIndex(track)
+  return (transition: Transition) => crossfadeGeometry(resolveIndexedSeam(track, transition, clips))
+}
+
+function crossfadeGeometry(seam: CrossfadeSeam | CrossfadeInvalidReason): CrossfadeGeometry | null {
   if (typeof seam === 'string') return null
+  const { transition } = seam
   if (
     transition.durationFrames
     > maximumDuration(timelineCapacities(seam.from, seam.to))

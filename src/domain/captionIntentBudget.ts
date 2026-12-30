@@ -1,5 +1,7 @@
 /** Count every retained descriptor occurrence, including dormant sequences. */
 import { CAPTION_INTENT_LIMITS, inspectCaptionIntent, type CaptionIntentDescriptor } from './captionIntent'
+import { captionTracksValidationError } from './captions'
+import { isPlainRecord } from './guards'
 import type { SequenceProject } from './projectSequences'
 import type { CaptionItem, CaptionTrack } from './schema'
 
@@ -17,8 +19,44 @@ function bytes(owners: readonly CaptionIntentOwner[]): number {
   }
   return total
 }
-export function captionProjectIntentError(project: SequenceProject): string | null {
-  try { return bytes(captionIntentOwners(project)) > CAPTION_INTENT_LIMITS.maxProjectIntentBytes ? 'Caption style and origin exceed the 2 MiB project limit' : null }
+// Only track data enters validation and byte accounting. Document settings
+// and cross-sequence identity/aggregate checks remain outside this cache.
+const validatedTracks = new WeakMap<readonly CaptionTrack[], number>()
+
+function deeplyFrozenData(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value !== 'object') return typeof value !== 'function'
+  // tracks -> track -> items -> cue -> descriptor -> params
+  if (depth > 5 || !Object.isFrozen(value)) return false
+  if (Array.isArray(value) ? Object.getPrototypeOf(value) !== Array.prototype : !isPlainRecord(value)) return false
+  return Reflect.ownKeys(value).every((key) => {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    return field !== undefined && 'value' in field && deeplyFrozenData(field.value, depth + 1)
+  })
+}
+
+function projectBytes(project: SequenceProject, validateTracks = false): number {
+  let total = 0
+  for (const { captionTracks: tracks } of project.sequences) {
+    if (!tracks?.length) continue
+    let usage = validatedTracks.get(tracks)
+    if (usage === undefined) {
+      usage = bytes(tracks.flatMap((track) => [track, ...track.items]))
+      if (validateTracks) {
+        const error = captionTracksValidationError(tracks)
+        if (error) throw new RangeError(error)
+        if (deeplyFrozenData(tracks)) validatedTracks.set(tracks, usage)
+      }
+    }
+    total += usage
+  }
+  return total
+}
+
+export function captionProjectIntentError(
+  project: SequenceProject,
+  { validateTracks = false }: { validateTracks?: boolean } = {},
+): string | null {
+  try { return projectBytes(project, validateTracks) > CAPTION_INTENT_LIMITS.maxProjectIntentBytes ? 'Caption style and origin exceed the 2 MiB project limit' : null }
   catch (cause) { return cause instanceof Error ? cause.message : 'Invalid caption intent' }
 }
 export interface CaptionRetentionState {
@@ -42,7 +80,7 @@ export function captionRetentionError(state: CaptionRetentionState, candidate?: 
       const cache = project === candidate ? undefined : heldUsage
       let usage = cache?.get(project)
       if (usage === undefined) {
-        usage = bytes(captionIntentOwners(project))
+        usage = projectBytes(project)
         cache?.set(project, usage)
       }
       if (usage > CAPTION_INTENT_LIMITS.maxProjectIntentBytes) return 'Caption style and origin exceed the 2 MiB project limit'

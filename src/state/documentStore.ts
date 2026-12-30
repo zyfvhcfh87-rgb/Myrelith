@@ -1,3 +1,4 @@
+import { freeze } from 'immer'
 import { captionProjectIntentError, captionRetentionError, type CaptionIntentOwner, type CaptionUsageCache } from '../domain/captionIntentBudget'
 import { captionDocumentValidationError } from '../domain/captions'
 import type { TitleBudgetOwner } from '../domain/titleBudgets'
@@ -640,6 +641,14 @@ function commit(
   return pushProject(state, project, { doc: next })
 }
 
+// Finalize only admitted caption snapshots. Non-caption edits retain the
+// array, so subsequent edit-budget checks can reuse validation by identity.
+function freezeProjectCaptions(project: SequenceProject): void {
+  for (const { captionTracks } of project.sequences) {
+    if (captionTracks) freeze(captionTracks, true)
+  }
+}
+
 /**
  * Push an admitted project: the outgoing project joins `past` and redo
  * clears. Callers have already checked it with projectCommitError.
@@ -649,6 +658,7 @@ function pushProject(
   project: SequenceProject,
   active: Partial<Pick<DocumentState, 'activeSequenceId' | 'doc'>> = activeSequenceFor(project, state.activeSequenceId),
 ): Partial<DocumentState> {
+  freezeProjectCaptions(project)
   return {
     project,
     ...active,
@@ -811,6 +821,7 @@ export const useDocumentStore = create<DocumentState>()((set) => {
       const error = captionProjectIntentError(project) ?? project.sequences.map(captionDocumentValidationError).find(Boolean)
         ?? captionRetentionError({ ...state, project, past: [], future: [] })
       if (error) throw new RangeError(error)
+      freezeProjectCaptions(project)
       return {
         project,
         projectGeneration: state.projectGeneration + 1,
@@ -824,6 +835,7 @@ export const useDocumentStore = create<DocumentState>()((set) => {
       const error = captionDocumentValidationError(doc) ?? captionProjectIntentError(project)
         ?? captionRetentionError({ ...state, project, past: [], future: [] })
       if (error) throw new RangeError(error)
+      freezeProjectCaptions(project)
       return {
         project,
         projectGeneration: state.projectGeneration + 1,

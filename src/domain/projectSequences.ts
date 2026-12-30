@@ -1,5 +1,4 @@
 import { captionProjectIntentError } from './captionIntentBudget'
-import { captionDocumentValidationError } from './captions'
 import { projectTitleAnimationError } from './animationProjectBudget'
 import { projectTitleOwnershipError, titleDefinitionUsage, copyTitleForNewOwner } from './titleOwnership'
 import { projectCropAnimationError } from './projectCropAnimation'
@@ -368,8 +367,7 @@ function sequenceProjectIdsAreUnique(project: SequenceProject): boolean {
 export function sequenceProjectWithinEditBudget(
   project: SequenceProject,
 ): boolean {
-  if (colorLutCatalogError(project.colorLuts ?? []) || captionProjectIntentError(project)
-    || project.sequences.some((sequence) => captionDocumentValidationError(sequence))) return false
+  if (colorLutCatalogError(project.colorLuts ?? []) || captionProjectIntentError(project, { validateTracks: true })) return false
   if (
     project.sequences.length < 1
     || project.sequences.length > SEQUENCE_PROJECT_LIMITS.maxSequences

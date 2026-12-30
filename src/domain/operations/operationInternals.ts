@@ -1,5 +1,5 @@
 import type { AdjustmentItem, Clip, ClipId, MulticamInstance, SequenceInstance, TimeRange, TimelineDoc, Track, TrackId, Transition, TransitionId } from '../schema';
-import { resolveCrossfadeGeometry, type CrossfadeGeometry } from '../crossfadePlan';
+import { createCrossfadeGeometryResolver } from '../crossfadePlan';
 import { rangeOverlap } from '../time';
 
 /** Where a clip lives inside a doc. */
@@ -156,49 +156,13 @@ export function withTrack(
   return { ...doc, tracks }
 }
 
-interface TrackClipSlot {
-  index: number
-  count: number
-}
-
-/**
- * Canonical crossfade geometry for every transition on one track, from one
- * clip-id index instead of a track scan per transition. A seam needs unique,
- * ordered-adjacent endpoints; once the index proves that, the canonical
- * resolver sees only that adjacent pair — it reads nothing else from the
- * track — so every other rule (and the resulting window) stays its own.
- */
-function resolveTrackCrossfades(track: Track): Array<CrossfadeGeometry | null> {
-  const slots = new Map<ClipId, TrackClipSlot>()
-  for (let index = 0; index < track.clips.length; index++) {
-    const slot = slots.get(track.clips[index].id)
-    if (slot) slot.count += 1
-    else slots.set(track.clips[index].id, { index, count: 1 })
-  }
-  return track.transitions.map((transition) => {
-    const from = slots.get(transition.fromClipId)
-    const to = slots.get(transition.toClipId)
-    if (
-      !from
-      || !to
-      || from.count !== 1
-      || to.count !== 1
-      || to.index !== from.index + 1
-    ) return null
-    return resolveCrossfadeGeometry(
-      { ...track, clips: [track.clips[from.index], track.clips[to.index]] },
-      transition,
-    )
-  })
-}
-
 /**
  * Transition array positions whose definitions resolve without overlap.
  * Duplicate ids invalidate every copy; two overlapping windows invalidate
  * each other (resolved duplicates still count as overlap partners).
  */
 export function validTransitionIndexes(track: Track): Set<number> {
-  const resolved = resolveTrackCrossfades(track)
+  const resolved = track.transitions.map(createCrossfadeGeometryResolver(track))
   const invalid = new Set<number>()
   const indexesById = new Map<TransitionId, number[]>()
 

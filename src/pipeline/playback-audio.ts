@@ -139,7 +139,7 @@ function audioBufferPlanes(buffer: AudioBuffer): Float32Array[] {
  * Convert decoded PCM to the same project-rate grid used by export before any
  * time stretch or clip DSP. Same-rate and structural test buffers pass through.
  */
-function projectRatePlaybackCursor(
+export function projectRatePlaybackCursor(
   context: AudioContext,
   inner: PlaybackAudioCursor,
   targetSampleRate: number,
@@ -231,7 +231,10 @@ function projectRatePlaybackCursor(
           const firstRight = foldedRight[lower]!
           let secondLeft = firstLeft
           let secondRight = firstRight
-          if (lower + 1 >= buffer.length && fraction > epsilon) {
+          if (lower + 1 < buffer.length) {
+            secondLeft = foldedLeft[lower + 1]!
+            secondRight = foldedRight[lower + 1]!
+          } else if (fraction > epsilon) {
             if (nextBuffer === undefined) {
               lookahead = await inner.next()
               nextBuffer = lookahead.done ? null : lookahead.value
@@ -257,6 +260,9 @@ function projectRatePlaybackCursor(
             if (hasNextFolded) {
               secondLeft = nextLeft[0]!
               secondRight = nextRight[0]!
+            } else if (nextBuffer) {
+              // Export interpolates toward silence across gaps and holds at EOF.
+              secondLeft = secondRight = 0
             }
           }
           left[outputIndex] = firstLeft + (secondLeft - firstLeft) * fraction
