@@ -1,3 +1,8 @@
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+
 # Immutable Vite filenames and digest-named reviewed speech runtime assets.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

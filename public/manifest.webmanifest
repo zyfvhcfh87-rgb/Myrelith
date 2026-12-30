@@ -1,0 +1,15 @@
+{
+  "name": "Myrelith",
+  "short_name": "Myrelith",
+  "description": "Edit video privately in your browser with Myrelith. Your media stays on your device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d0f12",
+  "theme_color": "#0d0f12",
+  "categories": ["video", "multimedia", "productivity"],
+  "icons": [
+    { "src": "/favicon.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
