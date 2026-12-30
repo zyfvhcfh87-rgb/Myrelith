@@ -22,7 +22,7 @@ function realLifecycle() {
     supportsSavePicker: () => false, pickSaveFile: async () => { throw new Error('Unexpected picker') }, download: () => { throw new Error('Unexpected download') },
     now: () => Date.now(), setTimer: (fn, ms) => window.setTimeout(fn, ms), clearTimer: (id) => window.clearTimeout(id), addBeforeUnload: () => undefined, removeBeforeUnload: () => undefined,
     createRecoveryJournalId: () => `journal-${++identity}`, createRecoverySnapshotId: () => `snapshot-${++identity}`,
-    appendRecoverySnapshot: async (snapshot) => { await storage.appendRecoverySnapshot(snapshot) }, deleteRecoveryJournal: async (id) => { await storage.deleteRecoveryJournal(id) }, rememberRecentProject: async () => undefined,
+    appendRecoverySnapshot: async (snapshot) => { await storage.appendRecoverySnapshot(snapshot) }, deleteRecoveryJournal: storage.deleteRecoveryJournal, rememberRecentProject: async () => undefined,
   })
   const controller = persistence
   const deps: ProjectControllerDeps = {

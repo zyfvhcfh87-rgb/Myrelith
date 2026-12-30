@@ -6,6 +6,7 @@ test('master audio effect controls remain reachable at 1280x720', async ({ page 
   await page.getByRole('button', { name: 'Start a new project' }).click()
   await page.getByRole('button', { name: 'Create project', exact: true }).click()
 
+  await page.getByRole('button', { name: 'Buses & Loudness' }).click()
   await page.getByRole('button', { name: 'Add noise gate' }).click()
 
   const addLimiter = page.getByRole('button', { name: 'Add limiter' })

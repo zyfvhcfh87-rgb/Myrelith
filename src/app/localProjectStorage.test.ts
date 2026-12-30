@@ -22,6 +22,7 @@ import {
   type RecentProjectRecord,
   type RecoverySnapshotInput,
 } from './localProjectStorage'
+import type { ProjectTabDeps } from './projectTabCoordination'
 import { legacyLocalProjectBindingId } from './localProjectProvenance'
 
 function makeHandle(name = 'project.myrelith'): LocalProjectFileHandle {
@@ -95,6 +96,7 @@ function recoverySnapshot(
 ): RecoverySnapshotInput {
   return {
     journalId,
+    expectedSnapshotId: null,
     snapshotId: `${journalId}-snapshot-${capturedAt}`,
     documentId,
     projectName,
@@ -217,6 +219,16 @@ describe('recent project storage', () => {
   })
 })
 
+function projectLocks(busy: string[] = []): ProjectTabDeps['locks'] {
+  return {
+    request: vi.fn(async (name, options, callback) => {
+      expect(options).toEqual({ mode: 'exclusive', ifAvailable: true })
+      const blocked = busy.some((id) => name === `myrelith-project-recovery:${id}`)
+      await callback(blocked ? null : { name, mode: 'exclusive' })
+    }),
+  }
+}
+
 describe('recovery journal storage', () => {
   test('round-trips timeline markers inside recovery snapshots', async () => {
     const backend = createMapLocalProjectStorageBackend()
@@ -246,20 +258,21 @@ describe('recovery journal storage', () => {
     const writtenGenerationCounts: number[] = []
     const backend: LocalProjectStorageBackend = {
       ...mapBackend,
-      async set(storeName, key, value) {
-        if (storeName === 'recovery-journals') {
-          const record = value as { generations: unknown[] }
-          writtenGenerationCounts.push(record.generations.length)
-        }
-        await mapBackend.set(storeName, key, value)
+      async changeRecovery(plan) {
+        await mapBackend.changeRecovery((values) => {
+          const change = plan(values)
+          if (change.put) writtenGenerationCounts.push(change.put.generations.length)
+          return change
+        })
       },
     }
     const storage = createLocalProjectStorage(backend)
 
     for (let capturedAt = 1; capturedAt <= 4; capturedAt++) {
-      await storage.appendRecoverySnapshot(
-        recoverySnapshot('journal-a', 'doc-a', capturedAt),
-      )
+      await storage.appendRecoverySnapshot({
+        ...recoverySnapshot('journal-a', 'doc-a', capturedAt),
+        expectedSnapshotId: capturedAt === 1 ? null : `journal-a-snapshot-${capturedAt - 1}`,
+      })
     }
 
     const journal = await storage.getRecoveryJournal('journal-a')
@@ -279,11 +292,9 @@ describe('recovery journal storage', () => {
     let rejectWrites = false
     const backend: LocalProjectStorageBackend = {
       ...mapBackend,
-      async set(storeName, key, value) {
-        if (rejectWrites && storeName === 'recovery-journals') {
-          throw new Error('simulated interrupted transaction')
-        }
-        await mapBackend.set(storeName, key, value)
+      async changeRecovery(plan) {
+        if (rejectWrites) throw new Error('simulated interrupted transaction')
+        await mapBackend.changeRecovery(plan)
       },
     }
     const storage = createLocalProjectStorage(backend)
@@ -292,7 +303,7 @@ describe('recovery journal storage', () => {
 
     rejectWrites = true
     await expect(storage.appendRecoverySnapshot(
-      recoverySnapshot('journal-a', 'doc-a', 2),
+      { ...recoverySnapshot('journal-a', 'doc-a', 2), expectedSnapshotId: 'journal-a-snapshot-1' },
     )).rejects.toThrow('simulated interrupted transaction')
 
     expect(mapBackend.stores['recovery-journals'].get('journal-a')).toBe(before)
@@ -301,9 +312,52 @@ describe('recovery journal storage', () => {
       .toEqual([1])
   })
 
+  test('eight newer projects cannot evict an actively locked recovery journal', async () => {
+    const locks = projectLocks(['open'])
+    const storage = createLocalProjectStorage(createMapLocalProjectStorageBackend(), { locks })
+    await storage.appendRecoverySnapshot(recoverySnapshot('active', 'open', 1))
+    for (let i = 1; i <= 8; i++) {
+      await storage.appendRecoverySnapshot(recoverySnapshot(`new-${i}`, `doc-${i}`, i + 1))
+    }
+    expect(locks?.request).toHaveBeenCalledWith('myrelith-project-recovery:open',
+      { mode: 'exclusive', ifAvailable: true }, expect.any(Function))
+    const journals = await storage.listRecoveryJournals()
+    expect(journals).toHaveLength(8)
+    expect(journals.at(-1)?.journalId).toBe('active')
+    expect(await storage.getRecoveryJournal('new-1')).toBeNull()
+  })
+
+  test.each(['all locked', 'no Web Locks'])('fails without evicting any journal under pressure (%s)', async (mode) => {
+    const storage = createLocalProjectStorage(createMapLocalProjectStorageBackend(), {
+      limits: { maxRecoveryJournals: 1 },
+      locks: mode === 'all locked' ? projectLocks(['open']) : undefined,
+    })
+    await storage.appendRecoverySnapshot(recoverySnapshot('active', 'open', 1))
+    await expect(storage.appendRecoverySnapshot(recoverySnapshot('new', 'other', 2)))
+      .rejects.toThrow('Recovery storage is full')
+    await expect(storage.listRecoveryJournals()).resolves.toMatchObject([{ journalId: 'active' }])
+  })
+
+  test('stale deletes and appends cannot replace a newer snapshot even with equal timestamps', async () => {
+    const backend = createMapLocalProjectStorageBackend()
+    const storage = createLocalProjectStorage(backend)
+    const first = recoverySnapshot('shared', 'doc', 1)
+    await storage.appendRecoverySnapshot(first)
+    await storage.appendRecoverySnapshot({ ...first, snapshotId: 'newer', expectedSnapshotId: first.snapshotId })
+    await expect(storage.appendRecoverySnapshot({ ...first, snapshotId: 'collision' })).rejects.toThrow(/changed/)
+    await expect(storage.deleteRecoveryJournal('shared', first.snapshotId)).rejects.toThrow(/changed/)
+    await expect(storage.appendRecoverySnapshot({
+      ...first, snapshotId: 'stale', expectedSnapshotId: first.snapshotId,
+    })).rejects.toThrow(/changed/)
+    expect((await storage.getRecoveryJournal('shared'))?.generations.at(-1)?.snapshotId).toBe('newer')
+    await storage.deleteRecoveryJournal('shared', 'newer')
+    expect(await storage.getRecoveryJournal('shared')).toBeNull()
+  })
+
   test('prunes old journals by count and total serialized characters', async () => {
     const byCountBackend = createMapLocalProjectStorageBackend()
     const byCount = createLocalProjectStorage(byCountBackend, {
+      locks: projectLocks(),
       limits: { maxRecoveryJournals: 2 },
     })
     await byCount.appendRecoverySnapshot(recoverySnapshot('journal-a', 'doc-a', 1))
@@ -317,6 +371,7 @@ describe('recovery journal storage', () => {
     const bySizeBackend = createMapLocalProjectStorageBackend()
     const oneSnapshotSize = serializedProject('doc-a').length
     const bySize = createLocalProjectStorage(bySizeBackend, {
+      locks: projectLocks(),
       limits: {
         maxRecoverySerializedCharacters: oneSnapshotSize,
       },
@@ -360,17 +415,21 @@ describe('recovery journal storage', () => {
       recoverySnapshot('journal-a', 'doc-a', 1),
     )
     await storage.appendRecoverySnapshot(
-      recoverySnapshot('journal-a', 'doc-a', 2),
+      { ...recoverySnapshot('journal-a', 'doc-a', 2), expectedSnapshotId: 'journal-a-snapshot-1' },
     )
     const stored = backend.stores['recovery-journals'].get('journal-a') as {
       generations: Array<{ serializedProject: string }>
     }
     stored.generations[1].serializedProject = '{broken newest snapshot'
+    expect(await storage.latestRecoverySnapshotId('journal-a')).toBe('journal-a-snapshot-2')
+    await expect(storage.deleteRecoveryJournal('journal-a', 'journal-a-snapshot-1')).rejects.toThrow(/changed/)
 
     await expect(storage.getRecoveryJournal('journal-a')).resolves.toMatchObject({
       updatedAt: 1,
       generations: [{ capturedAt: 1 }],
+      latestRawSnapshotId: 'journal-a-snapshot-2',
     })
+    await expect(storage.deleteRecoveryJournal('journal-a', 'journal-a-snapshot-2')).resolves.toBeUndefined()
   })
 
   test('rejects reusing one journal id for a different document', async () => {

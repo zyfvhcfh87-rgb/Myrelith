@@ -61,8 +61,9 @@ tracks (imported hidden), and non-empty OTIO metadata.
 
 Export writes Clip.2 plus `ExternalReference` `file://` basenames. Titles,
 captions, nested sequence instances, and non-unity speed maps are omitted
-with loss lines. Export does not claim lossless interchange outside this
-subset.
+with loss lines. Dips, wipes and slides keep their duration and export as
+dissolves with an explicit loss line. Export does not claim lossless
+interchange outside this subset.
 
 ## Transaction
 

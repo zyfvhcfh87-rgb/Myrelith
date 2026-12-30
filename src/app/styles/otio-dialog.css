@@ -15,11 +15,11 @@
   max-height: min(760px, 94vh);
   overflow: auto;
   padding: 0;
-  color: #eef2ff;
-  background: #121722;
+  color: var(--text-dialog-cool);
+  background: var(--bg-dialog-cool);
   border: 1px solid rgb(255 255 255 / 11%);
   border-radius: 16px;
-  box-shadow: 0 28px 90px rgb(0 0 0 / 55%);
+  box-shadow: var(--shadow-dialog-deep);
 }
 
 .otio-dialog:focus {
@@ -27,7 +27,7 @@
 }
 
 .otio-dialog:focus-visible {
-  outline: 2px solid #76a8ea;
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
@@ -36,12 +36,12 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-lg);
 }
 
 .otio-dialog-header {
   padding: 20px 22px 12px;
-  border-bottom: 1px solid #2c3139;
+  border-bottom: 1px solid var(--border-dialog-subtle);
 }
 
 .otio-dialog h2,
@@ -50,7 +50,7 @@
 }
 
 .otio-dialog-kicker {
-  color: #78a9e8;
+  color: var(--accent-soft);
   font-size: 11px;
   font-weight: 750;
   letter-spacing: 0.1em;
@@ -59,7 +59,7 @@
 
 .otio-dialog h2 {
   margin-top: 4px;
-  color: #f3f6fb;
+  color: var(--text-dialog-heading);
   font-size: 20px;
   font-weight: 650;
 }
@@ -71,19 +71,19 @@
   flex: 0 0 auto;
   place-items: center;
   padding: 0;
-  color: #8f98a6;
+  color: var(--text-dialog-close);
   font-size: 20px;
   line-height: 1;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .otio-dialog-close:hover:not(:disabled) {
-  color: #eef2f7;
-  background: #262a31;
-  border-color: #393f49;
+  color: var(--text-dialog-emphasis);
+  background: var(--bg-close-hover);
+  border-color: var(--border-close-hover);
 }
 
 .otio-dialog-lede,
@@ -95,7 +95,7 @@
 
 .otio-dialog-lede {
   margin: 14px 0 10px;
-  color: #aab6c6;
+  color: var(--text-dialog-lead);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -103,21 +103,21 @@
 .otio-dialog-error {
   margin: 0 22px 12px;
   padding: 10px 12px;
-  color: #f08383;
-  background: #2a1b1d;
-  border: 1px solid #5a3338;
-  border-radius: 8px;
+  color: var(--status-danger);
+  background: var(--otio-error-bg);
+  border: 1px solid var(--otio-error-border);
+  border-radius: var(--radius-md);
 }
 
 .otio-dialog-preview {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   margin: 0 22px 14px;
   padding: 12px;
-  color: #dce2ea;
+  color: var(--otio-preview-text);
   font-size: 13px;
-  background: #181c22;
-  border: 1px solid #2c3139;
+  background: var(--bg-dialog-summary);
+  border: 1px solid var(--border-dialog-subtle);
   border-radius: 10px;
 }
 
@@ -125,47 +125,47 @@
 .otio-dialog-losses {
   margin: 0;
   padding-left: 18px;
-  color: #c5ced9;
+  color: var(--otio-media-text);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .otio-dialog-ok {
-  color: #9ec49a;
+  color: var(--otio-success);
 }
 
 .otio-dialog-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   padding: 14px 22px 18px;
-  border-top: 1px solid #2c3139;
+  border-top: 1px solid var(--border-dialog-subtle);
 }
 
 .otio-dialog-actions button {
   min-height: 32px;
   padding: 0 12px;
-  color: #eef2f7;
+  color: var(--text-dialog-emphasis);
   font: inherit;
   font-size: 12px;
   font-weight: 650;
-  background: #1a2130;
+  background: var(--bg-dialog-cool-control);
   border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
 .otio-dialog-actions button:hover:not(:disabled) {
-  border-color: #68a0df;
+  border-color: var(--accent-primary-hover-border);
 }
 
 .otio-dialog-primary {
-  background: #315b96;
-  border-color: #4c7dbc;
+  background: var(--accent-primary);
+  border-color: var(--accent-primary-border);
 }
 
 .otio-dialog-actions button:focus-visible,
 .otio-dialog-close:focus-visible {
-  outline: 2px solid #76a8ea;
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 

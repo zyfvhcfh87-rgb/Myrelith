@@ -567,7 +567,7 @@ export function createDocumentLensRemapProvider(
     const budget = documentPixelWorkBudget(doc, {
       surfaceWidth: activeOutputWidth, surfaceHeight: activeOutputHeight,
       projectWidth: doc.width, projectHeight: doc.height,
-    })
+    }, undefined, false)
     if (budget.reason) throw new LensRemapUnavailableError(budget.reason)
     return { additionalOwnedBytes: budget.peakAdditionalBytes,
       outputWidth: activeOutputWidth, outputHeight: activeOutputHeight,

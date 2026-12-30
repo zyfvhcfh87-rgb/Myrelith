@@ -5,6 +5,11 @@ PR #123; the implementation remains merge-gated on the acceptance and
 independent security/compatibility review requirements below and in
 [PLUGIN_THREAT_MODEL.md](PLUGIN_THREAT_MODEL.md).
 
+To build and install your first effect, follow the
+[dependency-free plugin starter](../samples/plugin-starter/README.md).
+The [audited sample](../samples/plugins/audited-invert-v1/README.md) is a frozen
+reference release with its own verification procedure.
+
 ## Decision summary
 
 The first plugin runtime must be deliberately small:

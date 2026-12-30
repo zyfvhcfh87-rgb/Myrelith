@@ -13,6 +13,7 @@ import {
 } from '../codecs/mediaCodecFallbacks'
 import { MediaAssetRuntimeError } from '../domain/mediaCompatibility'
 import type { AssetId } from '../domain/schema'
+import { decodedSampleBoundary } from './playbackAudio/resampling'
 import { foldPlanarBlockToStereo } from '../domain/audioChannelMix'
 import {
   EXPORT_AUDIO_CHANNELS,
@@ -44,6 +45,8 @@ interface DecodedAudioAsset {
  * multichannel fold sum exact until interpolation, as a per-sample fold did.
  */
 interface DecodedPcmChunk {
+  startSample: number
+  endSample: number
   timestampSec: number
   sampleRate: number
   frameCount: number
@@ -101,7 +104,7 @@ function pcmChunkEnd(chunk: DecodedPcmChunk): number {
   return chunk.timestampSec + chunk.frameCount / chunk.sampleRate
 }
 
-function copyDecodedSample(sample: AudioSample): DecodedPcmChunk {
+function copyDecodedSample(sample: AudioSample, projectRate: number): DecodedPcmChunk {
   try {
     if (!Number.isFinite(sample.timestamp)) {
       throw new Error('Decoded audio sample has an invalid timestamp')
@@ -133,6 +136,8 @@ function copyDecodedSample(sample: AudioSample): DecodedPcmChunk {
     const right = new Float64Array(sample.numberOfFrames)
     foldPlanarBlockToStereo(channels, 0, sample.numberOfFrames, left, right)
     return {
+      startSample: decodedSampleBoundary(sample.timestamp, projectRate),
+      endSample: decodedSampleBoundary(sample.timestamp + sample.numberOfFrames / sample.sampleRate, projectRate),
       timestampSec: sample.timestamp,
       sampleRate: sample.sampleRate,
       frameCount: sample.numberOfFrames,
@@ -219,7 +224,7 @@ class MediabunnyAudioClipReader implements ExportAudioClipReader {
       }
     }
     try {
-      return copyDecodedSample(step.value)
+      return copyDecodedSample(step.value, this.request.sampleRate)
     } catch (cause) {
       throw exportAssetError(
         this.request.assetId,
@@ -284,7 +289,7 @@ class MediabunnyAudioClipReader implements ExportAudioClipReader {
           }
           break
         }
-        if (sourceTime < pcmChunkEnd(this.current) - epsilon) break
+        if (sourceSample < this.current.endSample) break
         this.current = await this.shiftChunk()
       }
 
@@ -299,7 +304,7 @@ class MediabunnyAudioClipReader implements ExportAudioClipReader {
         }
         continue
       }
-      if (sourceTime < chunk.timestampSec - epsilon) {
+      if (sourceSample < chunk.startSample) {
         if (this.request.requireComplete && this.heardDecodedPcm) {
           throw this.incompleteSource(sourceSample, 'decoded PCM has a gap')
         }

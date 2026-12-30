@@ -1,5 +1,6 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   saveActiveProject,
   saveActiveProjectAs,
@@ -42,11 +43,74 @@ beforeEach(() => {
     ...INITIAL_PROJECT_SESSION_STATE,
     screen: 'editor',
     activeProjectName: 'Toolbar edit',
+    recoveryOwnership: 'owned',
     hasUnsavedChanges: true,
   })
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
+function projectAction(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }))
+  return screen.getByRole('menuitem', { name })
+}
+
 describe('Toolbar project persistence', () => {
+  test('keeps secondary actions in keyboard menus and returns focus to their openers', async () => {
+    render(<Toolbar />)
+    const project = screen.getByRole('button', { name: 'Project' })
+    const tools = screen.getByRole('button', { name: 'Tools' })
+    expect(project).toHaveAttribute('aria-haspopup', 'menu')
+    expect(screen.queryByText(/S splits/)).toBeNull()
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.keyDown(project, { key: 'ArrowUp' })
+    expect(project).toHaveAttribute('aria-expanded', 'true')
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Projects', 'Save As', 'Collect media', 'OTIO'])
+    expect(items[3]).toHaveFocus()
+    fireEvent.keyDown(items[3], { key: 'ArrowDown' })
+    expect(items[0]).toHaveFocus()
+    fireEvent.keyDown(items[0], { key: 'End' })
+    expect(items[3]).toHaveFocus()
+    fireEvent.keyDown(items[3], { key: 'Home' })
+    expect(items[0]).toHaveFocus()
+    fireEvent.keyDown(items[0], { key: 'ArrowUp' })
+    expect(items[3]).toHaveFocus()
+    fireEvent.keyDown(items[3], { key: 'Escape' })
+    expect(project).toHaveFocus()
+    expect(project).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.keyDown(tools, { key: 'ArrowDown' })
+    expect(screen.getByRole('menuitem', { name: 'Captions' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: 'Plugins' })).toBeNull()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+    await waitFor(() => expect(tools).toHaveFocus())
+  })
+
+  test('describes download copies for both save actions and for reopened portable files', () => {
+    vi.stubGlobal('showSaveFilePicker', undefined)
+    useProjectSessionStore.setState({ activeProjectFileName: 'Opened.myrelith', hasUnsavedChanges: false })
+    render(<Toolbar />)
+    expect(screen.getByText('Opened · Save downloads a copy')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(/Download .*copy.*won’t be saved in place/)
+    expect(projectAction('Save As')).toHaveAccessibleDescription(/Download .*copy.*won’t be saved in place/)
+  })
+
+  test('conflicted tabs explain both downloads even with the file picker available', () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn())
+    useProjectSessionStore.setState({
+      recoveryOwnership: 'conflict',
+      hasUnsavedChanges: false,
+      activeProjectFileName: 'Other tab.myrelith',
+    })
+    render(<Toolbar />)
+    expect(screen.getByText('Opened · Save downloads a copy')).toBeVisible()
+    const hint = /Another tab.*Download a separate .myrelith copy/
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(hint)
+    expect(projectAction('Save As')).toHaveAccessibleDescription(hint)
+  })
+
   test('shows project state and routes Save, Save As, and Export', async () => {
     render(<Toolbar />)
 
@@ -59,11 +123,11 @@ describe('Toolbar project persistence', () => {
       'Copy downloaded · unsaved changes',
     )).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save As' }))
+    fireEvent.click(projectAction('Save As'))
     expect(saveActiveProject).toHaveBeenCalledOnce()
     expect(saveActiveProjectAs).toHaveBeenCalledOnce()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collect media' }))
+    fireEvent.click(projectAction('Collect media'))
     expect(await screen.findByRole('dialog', { name: 'Collect media' }))
       .toBeInTheDocument()
 
@@ -71,7 +135,7 @@ describe('Toolbar project persistence', () => {
     expect(await screen.findByRole('dialog', { name: 'Export project' }))
       .toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'OTIO' }))
+    fireEvent.click(projectAction('OTIO'))
     expect(await screen.findByRole('dialog', { name: 'OTIO interchange' }))
       .toBeInTheDocument()
   })
@@ -106,36 +170,35 @@ describe('Toolbar project persistence', () => {
   })
 
   test('guards dirty work before returning to Projects', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
-      .mockReturnValueOnce(true)
-    render(<Toolbar />)
+    render(<><Toolbar /><ConfirmDialogHost /></>)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    fireEvent.click(projectAction('Projects'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) })
     expect(leaveActiveProject).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    fireEvent.click(projectAction('Projects'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Leave project' })) })
     expect(leaveActiveProject).toHaveBeenCalledOnce()
-    expect(confirm).toHaveBeenCalledTimes(2)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Projects' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Project' })).toBeEnabled()
     })
   })
 
   test('clean projects leave directly and explain the first Save grants write access', async () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn())
     useProjectSessionStore.setState({
       activeProjectFileName: 'Opened.myrelith',
       hasUnsavedChanges: false,
     })
-    const confirm = vi.spyOn(window, 'confirm')
-    render(<Toolbar />)
+    render(<><Toolbar /><ConfirmDialogHost /></>)
 
     expect(screen.getByText(
       'Opened · Save to enable live save',
     )).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
-    expect(confirm).not.toHaveBeenCalled()
+    fireEvent.click(projectAction('Projects'))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(leaveActiveProject).toHaveBeenCalledOnce()
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Projects' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Project' })).toBeEnabled()
     })
   })
 
@@ -149,9 +212,10 @@ describe('Toolbar project persistence', () => {
     })
 
     expect(screen.getByText('Saving…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Projects' })).toBeDisabled()
+    expect(projectAction('Projects')).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Save As' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Collect media' })).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Save As' })).toBeDisabled()
 
     act(() => {
       useProjectSessionStore.setState({
@@ -173,18 +237,18 @@ describe('Toolbar project persistence', () => {
     ))
     render(<Toolbar />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    fireEvent.click(projectAction('Projects'))
     expect(screen.getByText('Returning to Projects…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Projects' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tools' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Project' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Save As' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled()
 
     await act(async () => {
       finish()
       await Promise.resolve()
     })
-    expect(screen.getByRole('button', { name: 'Projects' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Project' })).toBeEnabled()
   })
 
   test('surfaces save failures without hiding the detailed cause', () => {

@@ -144,6 +144,7 @@ export default function SourceMonitor() {
       data-testid="source-monitor"
       aria-label="Source Monitor"
       onPointerDown={focusSourceMonitor}
+      onFocus={focusSourceMonitor}
     >
       <header className="source-monitor-header">
         <h2 className="source-monitor-title">

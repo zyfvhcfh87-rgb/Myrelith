@@ -27,6 +27,10 @@ export interface AnimationRetentionState {
   readonly project: SequenceProject
   readonly past: readonly SequenceProject[]
   readonly future: readonly SequenceProject[]
+  readonly retainedClipData?: {
+    readonly paths: readonly EffectPathAnimationTrack[]
+    readonly titles: readonly TitleBudgetOwner[]
+  } | null
   readonly retainedAttributePathTracks: readonly EffectPathAnimationTrack[]
   readonly retainedKeyPathTracks: readonly EffectPathAnimationTrack[]
   readonly retainedTitleClipboardOwners: readonly TitleBudgetOwner[]
@@ -66,7 +70,7 @@ export function animationRetentionError(
     current: paths(state.project),
     past: state.past.map(paths),
     future: state.future.map(paths),
-    attributeClipboard: { tracks: state.retainedAttributePathTracks },
+    attributeClipboard: { tracks: [...state.retainedAttributePathTracks, ...state.retainedClipData?.paths ?? []] },
     keyClipboard: { tracks: state.retainedKeyPathTracks },
   })
   if (pathError) return pathError
@@ -75,7 +79,7 @@ export function animationRetentionError(
     candidate: 'sequences' in candidate ? projectTitleAnimationOwners(candidate) : titles(state.project),
     current: titles(state.project),
     past: state.past.map(titles), future: state.future.map(titles),
-    clipboards: { titles: state.retainedTitleClipboardOwners, elements: state.retainedTitleClipboardElements, keys: state.retainedTitleClipboardKeys },
+    clipboards: { titles: [...state.retainedTitleClipboardOwners, ...state.retainedClipData?.titles ?? []], elements: state.retainedTitleClipboardElements, keys: state.retainedTitleClipboardKeys },
   })
   return result.ok ? null : result.reason
 }

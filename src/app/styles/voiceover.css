@@ -4,7 +4,7 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 
 .voiceover-toolbar-button {
@@ -14,9 +14,9 @@
 }
 
 .voiceover-indicator[data-active] .voiceover-toolbar-button {
-  color: #ffd9d6;
-  background: #4a1f1f;
-  border-color: #b04a45;
+  color: var(--record-live-text);
+  background: var(--record-live-bg);
+  border-color: var(--record-stop);
   font-variant-numeric: tabular-nums;
 }
 
@@ -32,7 +32,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #ff5a4f;
+  background: var(--record-live);
   flex: 0 0 auto;
 }
 
@@ -52,9 +52,9 @@
   height: 16px;
   margin-left: 6px;
   padding: 0 4px;
-  color: #1a1206;
-  background: #e2b25c;
-  border-radius: 8px;
+  color: var(--record-badge);
+  background: var(--record-warn);
+  border-radius: var(--radius-md);
   font-size: 10px;
   font-weight: 750;
 }
@@ -71,9 +71,9 @@
   gap: 10px;
   padding: 14px;
   box-sizing: border-box;
-  color: #e8edf5;
-  background: #181a1f;
-  border: 1px solid #3b414b;
+  color: var(--text-dialog);
+  background: var(--bg-dialog);
+  border: 1px solid var(--border-dialog);
   border-radius: 10px;
   box-shadow: 0 18px 56px rgb(0 0 0 / 55%);
   font-size: 12px;
@@ -81,7 +81,7 @@
 
 .voiceover-panel[data-phase='recording'],
 .voiceover-panel[data-phase='counting-in'] {
-  border-color: #b04a45;
+  border-color: var(--record-stop);
 }
 
 .voiceover-header {
@@ -99,7 +99,7 @@
 }
 
 .voiceover-header h2:focus-visible {
-  outline: 2px solid #78a9e8;
+  outline: 2px solid var(--accent-soft);
   outline-offset: 3px;
   border-radius: 3px;
 }
@@ -109,7 +109,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  color: #d7dde6;
+  color: var(--text-dialog-control);
   background: transparent;
   border: 0;
   border-radius: 5px;
@@ -117,7 +117,7 @@
 }
 
 .voiceover-close:hover {
-  background: #2a2e35;
+  background: var(--record-close-hover);
 }
 
 .record-tabs {
@@ -125,14 +125,14 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
-  background: #101216;
-  border: 1px solid #2c3139;
+  background: var(--bg-dialog-input);
+  border: 1px solid var(--border-dialog-subtle);
   border-radius: 7px;
 }
 
 .record-tab {
   min-height: 28px;
-  color: #aeb7c3;
+  color: var(--text-label);
   background: transparent;
   border: 0;
   border-radius: 5px;
@@ -142,16 +142,16 @@
 }
 
 .record-tab:hover {
-  color: #e8edf5;
+  color: var(--text-dialog);
 }
 
 .record-tab[aria-selected='true'] {
-  color: #f4f6f9;
-  background: #2b3038;
+  color: var(--record-tab-selected-text);
+  background: var(--record-tab-selected-bg);
 }
 
 .record-tab:focus-visible {
-  outline: 2px solid #78a9e8;
+  outline: 2px solid var(--accent-soft);
   outline-offset: 1px;
 }
 
@@ -165,9 +165,9 @@
   max-height: 180px;
   aspect-ratio: 16 / 9;
   object-fit: contain;
-  background: #000;
-  border: 1px solid #2c3139;
-  border-radius: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-dialog-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .av-audio-choice {
@@ -175,20 +175,20 @@
   gap: 6px;
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid #2c3139;
-  border-radius: 6px;
+  border: 1px solid var(--border-dialog-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .av-audio-choice legend {
   padding: 0 4px;
-  color: #b7c0cc;
+  color: var(--text-dialog-description);
 }
 
 .voiceover-status {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: 13px;
 }
 
@@ -206,24 +206,24 @@
 
 .voiceover-notice {
   padding: 8px 10px;
-  border-radius: 6px;
-  background: #2b2616;
-  color: #f0d8a2;
+  border-radius: var(--radius-sm);
+  background: var(--record-notice-bg);
+  color: var(--record-notice-text);
 }
 
 .voiceover-notice[data-tone='error'] {
-  background: #321a1a;
-  color: #f5b4b0;
+  background: var(--record-error-bg);
+  color: var(--record-danger);
 }
 
 .voiceover-diagnostic {
-  color: #9aa3af;
+  color: var(--record-diagnostic);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
 
 .voiceover-hint {
-  color: #8f98a4;
+  color: var(--record-muted);
   font-size: 11px;
 }
 
@@ -235,7 +235,7 @@
 }
 
 .voiceover-facts dt {
-  color: #8f98a4;
+  color: var(--record-muted);
 }
 
 .voiceover-facts dd {
@@ -249,15 +249,15 @@
 .voiceover-level {
   height: 8px;
   overflow: hidden;
-  background: #0f1114;
-  border: 1px solid #2c3139;
-  border-radius: 4px;
+  background: var(--record-track);
+  border: 1px solid var(--border-dialog-subtle);
+  border-radius: var(--radius-xs);
 }
 
 .voiceover-level-fill {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #4fb477 0%, #4fb477 70%, #e2b25c 85%, #ff5a4f 100%);
+  background: linear-gradient(90deg, var(--record-level) 0%, var(--record-level) 70%, var(--record-warn) 85%, var(--record-live) 100%);
   background-size: 100% 100%;
   transform-origin: left center;
   transition: transform 80ms linear;
@@ -276,9 +276,9 @@
   gap: 6px;
   min-height: 30px;
   padding: 0 12px;
-  color: #d5dce5;
-  background: #24272c;
-  border: 1px solid #42474f;
+  color: var(--record-button-text);
+  background: var(--record-button-bg);
+  border: 1px solid var(--record-button-border);
   border-radius: 5px;
   font: inherit;
   font-weight: 650;
@@ -286,8 +286,8 @@
 }
 
 .voiceover-button:hover:not(:disabled) {
-  background: #30343a;
-  border-color: #5b626d;
+  background: var(--record-hover-bg);
+  border-color: var(--record-hover-border);
 }
 
 .voiceover-button:disabled {
@@ -299,34 +299,34 @@
 .voiceover-close:focus-visible,
 .voiceover-setup select:focus-visible,
 .voiceover-setup input:focus-visible {
-  outline: 2px solid #78a9e8;
+  outline: 2px solid var(--accent-soft);
   outline-offset: 2px;
 }
 
 .voiceover-primary {
-  color: #0d1a10;
-  background: #7fd09a;
-  border-color: #7fd09a;
+  color: var(--record-primary-text);
+  background: var(--record-primary);
+  border-color: var(--record-primary);
 }
 
 .voiceover-primary:hover:not(:disabled) {
-  background: #95dcab;
+  background: var(--record-primary-hover);
 }
 
 .voiceover-danger {
-  color: #f5b4b0;
+  color: var(--record-danger);
 }
 
 .voiceover-stop,
 .voiceover-record {
-  color: #fff3f1;
-  background: #8e2f2a;
-  border-color: #b04a45;
+  color: var(--record-stop-text);
+  background: var(--record-stop-bg);
+  border-color: var(--record-stop);
 }
 
 .voiceover-stop:hover:not(:disabled),
 .voiceover-record:hover:not(:disabled) {
-  background: #a53832;
+  background: var(--record-stop-hover);
 }
 
 .voiceover-setup {
@@ -335,11 +335,11 @@
   align-items: center;
   gap: 8px 10px;
   padding-top: 10px;
-  border-top: 1px solid #2c3139;
+  border-top: 1px solid var(--border-dialog-subtle);
 }
 
 .voiceover-setup label {
-  color: #b7c0cc;
+  color: var(--text-dialog-description);
 }
 
 .voiceover-setup select,
@@ -347,9 +347,9 @@
   min-width: 0;
   min-height: 28px;
   padding: 0 8px;
-  color: #e8edf5;
-  background: #101216;
-  border: 1px solid #3b414b;
+  color: var(--text-dialog);
+  background: var(--bg-dialog-input);
+  border: 1px solid var(--border-dialog);
   border-radius: 5px;
   font: inherit;
 }
@@ -361,17 +361,17 @@
 .voiceover-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .voiceover-drafts {
   padding-top: 10px;
-  border-top: 1px solid #2c3139;
+  border-top: 1px solid var(--border-dialog-subtle);
 }
 
 .voiceover-drafts summary {
   cursor: pointer;
-  color: #c8d0da;
+  color: var(--record-drafts-title);
   font-weight: 650;
 }
 
@@ -394,13 +394,13 @@
   justify-content: space-between;
   gap: 6px;
   padding: 8px;
-  background: #1f2227;
-  border: 1px solid #2c3139;
-  border-radius: 6px;
+  background: var(--record-draft-bg);
+  border: 1px solid var(--border-dialog-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .voiceover-draft[data-state='orphaned'] {
-  border-color: #6b5427;
+  border-color: var(--record-orphaned-border);
 }
 
 .voiceover-draft-name {
@@ -409,7 +409,7 @@
 }
 
 .voiceover-draft-name span {
-  color: #8f98a4;
+  color: var(--record-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

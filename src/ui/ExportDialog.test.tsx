@@ -42,6 +42,8 @@ import {
   type ExportProfile,
 } from '../domain/exportProfile'
 import {
+  DEFAULT_ALPHA_VIDEO_PROFILE,
+  DEFAULT_AUDIO_ONLY_PROFILE,
   isAlphaVideoProfile,
   parseExportSettings,
 } from '../domain/deliveryProduct'
@@ -53,6 +55,7 @@ import {
   INITIAL_PREFERENCES_STATE,
   usePreferencesStore,
 } from '../state/preferencesStore'
+import { useRenderQueueStore } from '../state/renderQueueStore'
 import Toolbar from './Toolbar'
 import { PluginUiProvider } from './plugins/PluginUiContext'
 import type { PluginAppController } from '../app/pluginAppController'
@@ -388,6 +391,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  useRenderQueueStore.setState({ presets: [] })
   vi.unstubAllGlobals()
 })
 
@@ -440,7 +444,39 @@ describe('Export dialog configuration', () => {
       selectionId: 'custom',
       profile: fileProfile,
     })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Audio only' }))
+    expect(await screen.findByText(/choose Browser download in Advanced settings/))
+      .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Profile unavailable' })).toBeDisabled()
+    expect(screen.getByText('Add render job')).toBeDisabled()
   })
+
+  test.each([DEFAULT_AUDIO_ONLY_PROFILE, DEFAULT_ALPHA_VIDEO_PROFILE])(
+    'preserves a saved $kind file destination with a recommended video profile',
+    async (profile) => {
+      pickerAvailabilityMock.mockReturnValue({ available: false, reason: 'File picker unavailable.' })
+      render(<Toolbar />)
+      await openDialog()
+      await readyStartButton()
+      act(() => useRenderQueueStore.setState({
+        presets: [{ id: 'direct', name: 'Direct', profile: { ...profile, destination: 'file' } }],
+      }))
+      fireEvent.click(screen.getByText('Saved export presets'))
+      fireEvent.change(screen.getByLabelText('Saved preset'), { target: { value: 'direct' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Use preset' }))
+      expect(await screen.findByText(/File picker unavailable.*choose Browser download/)).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Profile unavailable' })).toBeDisabled()
+      expect(screen.getByText('Add render job')).toBeDisabled()
+      await waitFor(() => expect(settingsCapabilityMock).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: profile.kind, destination: 'file' }),
+      ))
+      fireEvent.click(screen.getByRole('radio', { name: 'MP4 / WebM video' }))
+      expect(screen.getByLabelText('Export destination')).toHaveValue('file')
+      fireEvent.change(screen.getByLabelText('Export destination'), { target: { value: 'download' } })
+      expect(await readyStartButton()).toBeEnabled()
+    },
+  )
 
   test('defaults to Compatibility, shows Auto resolution, isolates shortcuts, and restores focus', async () => {
     render(<Toolbar />)
@@ -1359,6 +1395,18 @@ describe('Export dialog lifecycle', () => {
     await waitFor(() => expect(port.prepare).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(port.start).toHaveBeenCalledWith('fresh-token', expect.any(Object)))
     expect(port.cancel).toHaveBeenCalledWith('plugin-export-start-failed')
+  })
+
+  test('dismissing the inline plugin block returns focus to the export trigger', async () => {
+    preparedPort({ prepare: vi.fn().mockResolvedValue(blockedPrepared()) })
+    renderPluginToolbar()
+    await openDialog()
+    const start = await readyStartButton()
+    fireEvent.click(start)
+    const back = await screen.findByRole('button', { name: 'Back to editor' })
+    back.focus()
+    fireEvent.click(back)
+    expect(start).toHaveFocus()
   })
 
   test('fences a deferred reviewed bypass approval through unmount', async () => {

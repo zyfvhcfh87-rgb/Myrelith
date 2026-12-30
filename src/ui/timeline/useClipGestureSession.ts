@@ -18,6 +18,8 @@ import type {
   TrackId,
   TrackKind,
 } from '../../domain/schema'
+import { executeEditorCommand } from '../../app/editorCommands'
+import { clipAudioSettings } from '../../domain/clipInspector'
 import { linkedPartnerTrackAfterMove } from '../../domain/linking'
 import { findClip, trackOfClip } from '../../domain/selectors'
 import {
@@ -232,6 +234,8 @@ export function useClipGestureSession({
 
   const editLabel = (mode: GestureMode): string => {
     switch (mode) {
+      case 'fade-in': return 'Fade in'
+      case 'fade-out': return 'Fade out'
       case 'trim-start': return 'Trim start'
       case 'trim-end': return 'Trim end'
       case 'ripple-start': return 'Ripple trim start'
@@ -305,7 +309,9 @@ export function useClipGestureSession({
       && selectedClipIds.includes(clipId)
       ? selectedClipIds
       : [clipId]
-    const members = gestureMembers(currentDoc, moveRootClipIds)
+    const fade = mode === 'fade-in' || mode === 'fade-out'
+    if (fade && (currentTrack.kind !== 'audio' || transport.tool !== 'select')) return null
+    const members = fade ? [currentClip] : gestureMembers(currentDoc, moveRootClipIds)
     if (members.length === 0) return null
     if (mode === 'move' && members.some((member) => {
       const memberTrack = trackOfClip(currentDoc, member.id)
@@ -320,13 +326,13 @@ export function useClipGestureSession({
       pointerStartX: pointer?.clientX ?? 0,
       document: currentDoc,
       originFrame: currentClip.timelineRange.startFrame,
-      linkGroupId: currentClip.linkGroupId,
+      linkGroupId: fade ? undefined : currentClip.linkGroupId,
       moveRootClipIds,
       memberClipIds,
       targetTrackId: trackId,
       trackOffsetY: 0,
       ...boundsFor(currentDoc, mode, members),
-      snapCandidates: timelineSnapCandidates(currentDoc, {
+      snapCandidates: fade ? [] : timelineSnapCandidates(currentDoc, {
         playheadFrame: transport.playheadFrame,
         excludedClipIds: new Set(memberClipIds),
       }),
@@ -338,6 +344,8 @@ export function useClipGestureSession({
   const rawDeltaFromEvent = (event: ReactPointerEvent<HTMLDivElement>): number => {
     const active = session.current as GestureSession
     const raw = Math.round((event.clientX - active.pointerStartX) / zoom)
+    // A click or a return to the original handle must preserve overlapping fades.
+    if (raw === 0) return 0
     return Math.min(active.maxDelta, Math.max(active.minDelta, raw))
   }
 
@@ -349,6 +357,7 @@ export function useClipGestureSession({
     if (
       rawDeltaFrames === 0
       || active.mode === 'slip'
+      || active.mode === 'fade-in' || active.mode === 'fade-out'
       || bypassSnapping
       || !usePreferencesStore.getState().snappingEnabled
     ) return { deltaFrames: rawDeltaFrames, guide: null }
@@ -513,6 +522,14 @@ export function useClipGestureSession({
           store.moveClip(clipId, targetTrackId, active.originFrame + delta)
         }
         break
+      case 'fade-in':
+      case 'fade-out': {
+        const audio = clipAudioSettings(findClip(active.document, clipId)!)
+        store.updateClipAudio(clipId, { audio: active.mode === 'fade-in'
+          ? { fadeInFrames: audio.fadeInFrames + delta }
+          : { fadeOutFrames: audio.fadeOutFrames - delta } })
+        break
+      }
       case 'trim-start':
         store.trimClip(clipId, 'start', delta)
         break
@@ -643,7 +660,7 @@ export function useClipGestureSession({
       }
       case 'select':
         // Modifier selection is discrete and never starts a move gesture.
-        if (event.ctrlKey || event.metaKey) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) {
           if (findClip(useDocumentStore.getState().doc, clipId)) {
             transport.toggleClipSelection(clipId)
           }
@@ -678,6 +695,14 @@ export function useClipGestureSession({
     }
   }
 
+  const onFadePointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    mode: 'fade-in' | 'fade-out',
+  ): void => {
+    event.stopPropagation()
+    if (!session.current && startGesture(event, mode)) useTransportStore.getState().setSelectedClip(clipId)
+  }
+
   const onEdgePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
     edge: 'start' | 'end',
@@ -686,7 +711,7 @@ export function useClipGestureSession({
     event.stopPropagation()
     const transport = useTransportStore.getState()
     // Modifier activation on the handle toggles selection instead of trimming.
-    if (transport.tool === 'select' && (event.ctrlKey || event.metaKey)) {
+    if (transport.tool === 'select' && (event.ctrlKey || event.metaKey || event.shiftKey)) {
       if (findClip(useDocumentStore.getState().doc, clipId)) {
         transport.toggleClipSelection(clipId)
       }
@@ -795,6 +820,15 @@ export function useClipGestureSession({
     }
 
     if (event.key !== 'Enter' && event.key !== ' ') return
+    if (event.key === ' ' && !event.ctrlKey && !event.metaKey) {
+      // Clip buttons own this activation. The global listener always ignores buttons.
+      if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.altKey
+        || event.shiftKey || event.currentTarget.closest('dialog, [role="dialog"], [role="alertdialog"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) executeEditorCommand('transport.toggle-playback')
+      return
+    }
 
     event.preventDefault()
     event.stopPropagation()
@@ -871,6 +905,7 @@ export function useClipGestureSession({
     announceRef,
     onBodyPointerDown,
     onEdgePointerDown,
+    onFadePointerDown,
     onKeyDown,
     onPointerMove,
     onPointerUp,

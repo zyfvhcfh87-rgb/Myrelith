@@ -19,6 +19,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   acceptPartialMediaImport,
@@ -36,7 +37,7 @@ import {
   connectActiveAssetMedia,
   connectActiveMediaFolderFiles,
 } from '../app/projectController'
-import { requestProxyGeneration } from '../app/proxyController'
+import { clearAllProxies, requestProxyGeneration } from '../app/proxyController'
 import type { PortableAssetDescriptor } from '../domain/projectFile'
 import {
   withMediaRuntimeFailure,
@@ -96,6 +97,7 @@ vi.mock('../app/proxyController', async (importOriginal) => {
   return {
     ...actual,
     requestProxyGeneration: vi.fn(() => true),
+    clearAllProxies: vi.fn(async () => {}),
   }
 })
 
@@ -816,33 +818,33 @@ describe('MediaPool presentation', () => {
     const organize = within(connectedRow).getByRole('button', {
       name: 'Organize beach.mp4 in collections',
     })
-    organize.focus()
+    act(() => organize.focus())
     expect(organize).toHaveFocus()
     await user.keyboard('{Enter}')
     const membership = within(connectedRow).getByRole('checkbox', { name: 'Selects' })
-    membership.focus()
+    act(() => membership.focus())
     await user.keyboard(' ')
     expect(useMediaStore.getState().collections[0]?.assetIds).toEqual(['asset-9'])
 
     const proxy = within(connectedRow).getByRole('button', { name: 'Generate proxy' })
-    proxy.focus()
+    act(() => proxy.focus())
     expect(proxy).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(requestProxyGeneration).toHaveBeenCalledWith('asset-9')
 
-    grid.focus()
+    act(() => grid.focus())
     fireEvent.keyDown(grid, { key: 'ArrowRight' })
     const offlineRow = screen.getByRole('row', { name: /offline\.mp4/ })
     expect(offlineRow).toHaveAttribute('aria-selected', 'true')
     const relink = within(offlineRow).getByLabelText('Relink offline.mp4')
-    relink.focus()
+    act(() => relink.focus())
     expect(relink).toHaveFocus()
     const file = new File(['source'], 'offline.mp4', { type: 'video/mp4' })
     fireEvent.change(relink, { target: { files: [file] } })
     expect(connectActiveAssetMedia).toHaveBeenCalledWith('asset-off', file)
 
     const remove = within(connectedRow).getByRole('button', { name: 'Remove beach.mp4' })
-    remove.focus()
+    act(() => { remove.focus() })
     await user.keyboard('{Enter}')
     expect(forgetImportedMediaHandle).toHaveBeenCalledWith('asset-9')
     expect(screen.queryByRole('row', { name: /beach\.mp4/ })).not.toBeInTheDocument()
@@ -1134,14 +1136,14 @@ describe('MediaPool presentation', () => {
           : track
       )),
     })
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
-    render(<MediaPool />)
+    render(<><MediaPool /><ConfirmDialogHost /></>)
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove beach.mp4' }))
 
-    expect(alert).toHaveBeenCalledWith(
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
       'Remove this media\'s clips from every sequence before removing its source.',
     )
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
     expect(useMediaStore.getState().assets.get(asset.id)).toBe(asset)
   })
 
@@ -1650,6 +1652,22 @@ describe('MediaPool presentation', () => {
       expect(useTransportStore.getState().mediaPlacementStatus)
         .toBe('Imported 2 files.')
     })
+  })
+
+  test('waits for confirmation before removing editing proxies', async () => {
+    const { storage, setStorage } = useProxyStore.getState()
+    setStorage({ ...storage, supported: true, itemCount: 1, cacheBytes: 123 })
+    render(<><MediaPool /><ConfirmDialogHost /></>)
+    try {
+      fireEvent.click(screen.getByText('Clear proxies'))
+      expect(clearAllProxies).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Clear proxies'))
+      })
+      expect(clearAllProxies).toHaveBeenCalledOnce()
+    } finally {
+      act(() => setStorage(storage))
+    }
   })
 
   test('hides Organize and proxy until Details and actions is opened', () => {

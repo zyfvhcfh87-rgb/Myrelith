@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { attributeClip, ATTRIBUTE_ASSET_DESCRIPTOR } from '../test/clipAttributeFixtures'
@@ -36,11 +36,16 @@ beforeEach(() => {
   const asset: MediaAsset = { ...descriptor, objectUrl: 'blob:source-fixture', durationFrames: 900, frameRate: descriptor.nativeFrameRate, decoderConfigB64: null }
   useMediaStore.setState({ assets: new Map([['asset', asset], ['target-asset', { ...asset, id: 'target-asset', objectUrl: 'blob:target-fixture' }]]), descriptors: new Map([['asset', descriptor], ['target-asset', { ...descriptor, id: 'target-asset' }]]), collections: [] })
 })
-afterEach(() => { cancelMotionTracking('source'); useTransportStore.getState().resetTransport(); useMotionTrackingSelectionStore.getState().clear() })
+afterEach(() => {
+  cleanup()
+  cancelMotionTracking('source')
+  useTransportStore.getState().resetTransport()
+  useMotionTrackingSelectionStore.getState().clear()
+})
 
 function Harness() {
-  const doc = useDocumentStore((state) => state.doc), playheadFrame = useTransportStore((state) => state.playheadFrame)
-  return <MotionTrackingEditor clip={doc.tracks[0]!.clips[0]!} locked={doc.tracks[0]!.locked} playheadFrame={playheadFrame} />
+  const doc = useDocumentStore((state) => state.doc)
+  return <MotionTrackingEditor clip={doc.tracks[0]!.clips[0]!} locked={doc.tracks[0]!.locked} />
 }
 function editDoc(edit: (doc: TimelineDoc) => void) {
   act(() => { const doc = structuredClone(useDocumentStore.getState().doc); edit(doc); useDocumentStore.getState().setDoc(doc) })

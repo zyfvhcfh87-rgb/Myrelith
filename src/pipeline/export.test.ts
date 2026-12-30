@@ -26,6 +26,7 @@ import type {
   Track,
 } from '../domain/schema'
 import type { VideoCompositionPlan } from '../domain/videoCompositionPlan'
+import { compositeFrame } from './render'
 import type {
   Composite2D,
   CompositeResult,
@@ -704,6 +705,33 @@ describe('exportTimeline ownership and failures', () => {
     ).rejects.toBe(sourceFailure)
 
     expect(h.leaseClose).toHaveBeenCalledOnce()
+    expect(h.addFrame).not.toHaveBeenCalled()
+    expect(h.finalize).not.toHaveBeenCalled()
+    expect(h.cancel).toHaveBeenCalledOnce()
+    expect(h.closeMedia).toHaveBeenCalledOnce()
+  })
+
+  test.each(['dip-to-white', 'dip-to-black'] as const)('rejects a failed solid-only midpoint for %s before encoding', async (type) => {
+    const doc = makeDoc(3)
+    const lane = doc.tracks[0]
+    lane.clips.push({ ...makeClip(3), id: 'clip-b', timelineRange: { startFrame: 3, durationFrames: 3 } })
+    lane.transitions = [{ id: 'dip', type, fromClipId: 'clip-a', toClipId: 'clip-b', durationFrames: 3,
+      audio: { enabled: false, curve: 'linear' } }]
+    const plan = createVideoCompositionPlanner(doc, new Map([['asset-a', {
+      video: { status: 'exact' as const, firstTimestampUs: 0, endTimestampUs: 1_000_000 }, audio: null,
+    }]])).planFrame(3)
+    expect(plan.items[0]).toMatchObject({ kind: 'crossfade', requests: [{ weight: 0 }, { weight: 0 }] })
+    const h = makeHarness()
+    const getFrame = vi.fn(async () => null)
+    h.openFrame.mockImplementationOnce(async (frame) => ({ plan, getFrame, close: () => h.leaseClose(frame) }))
+    Object.assign(h.sink.ctx, { save: vi.fn(), restore: vi.fn(), fillRect: vi.fn() })
+    const cause = new Error('scratch allocation failed')
+    h.sink.transitionSurfaceProvider = { get: () => { throw cause } }
+    const deps = { ...h.deps, composite: compositeFrame, range: { startFrame: 3, endFrame: 4 } }
+    await expect(drain(exportTimeline(doc, SETTINGS, h.media, deps)))
+      .rejects.toMatchObject({ name: 'TransitionCompositionError', cause })
+    expect(getFrame).not.toHaveBeenCalled()
+    expect(h.leaseClose).toHaveBeenCalledExactlyOnceWith(3)
     expect(h.addFrame).not.toHaveBeenCalled()
     expect(h.finalize).not.toHaveBeenCalled()
     expect(h.cancel).toHaveBeenCalledOnce()

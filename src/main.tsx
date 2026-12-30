@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './app/styles/tokens.css'
 import App from './app/App.tsx'
+import { initPwaSupport } from './app/pwaController'
 import { PERFORMANCE_BENCHMARK_PATH } from './app/benchmarkRoute'
 
 function exposeDevelopmentStores(): void {
@@ -65,4 +67,5 @@ async function renderApplication(): Promise<void> {
   )
 }
 
+void initPwaSupport()
 void renderApplication()

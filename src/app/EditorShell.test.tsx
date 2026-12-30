@@ -102,6 +102,11 @@ beforeEach(() => {
   useWorkspaceLayoutStore.setState({ ...INITIAL_WORKSPACE_LAYOUT })
 })
 
+// Mount effects load project capabilities and publish asynchronous updates.
+function renderShell(closing = false) {
+  return act(async () => render(<EditorShell closing={closing} />))
+}
+
 describe('EditorShell', () => {
   test('binds the production plugin controller to preview for the editor lifetime', () => {
     const { unmount } = render(<EditorShell closing={false} />)
@@ -134,8 +139,8 @@ describe('EditorShell', () => {
     }
   })
 
-  test('renders every editor panel area', () => {
-    const { container } = render(<EditorShell closing={false} />)
+  test('renders every editor panel area', async () => {
+    const { container } = await renderShell()
 
     expect(screen.getByText('Myrelith')).toBeInTheDocument()
     expect(container.querySelector('.media-pool')).not.toBeNull()
@@ -166,8 +171,8 @@ describe('EditorShell', () => {
     expect(screen.getAllByRole('separator')).toHaveLength(3)
   })
 
-  test('docks multicam controls in the scrollable inspector instead of covering the monitor', () => {
-    const { container } = render(<EditorShell closing={false} />)
+  test('docks multicam controls in the scrollable inspector instead of covering the monitor', async () => {
+    const { container } = await renderShell()
 
     const controls = screen.getByRole('region', { name: 'Manual-sync multicam' })
     expect(container.querySelector('#workspace-inspector-panel')).toContainElement(controls)
@@ -175,8 +180,8 @@ describe('EditorShell', () => {
     expect(container.querySelector('.area-workspace')).not.toContainElement(controls)
   })
 
-  test('file drags over the editor never navigate, while link drags stay untouched', () => {
-    render(<EditorShell closing={false} />)
+  test('file drags over the editor never navigate, while link drags stay untouched', async () => {
+    await renderShell()
     const fileOver = new Event('dragover', { bubbles: true, cancelable: true })
     Object.defineProperty(fileOver, 'dataTransfer', {
       value: {
@@ -243,10 +248,10 @@ describe('EditorShell', () => {
     expect(screen.queryByTestId('media-placement-ghost')).not.toBeInTheDocument()
   })
 
-  test('collapses and restores mounted panels without losing editor state', () => {
+  test('collapses and restores mounted panels without losing editor state', async () => {
     useTransportStore.getState().setSelectedClip('clipA')
     const documentBefore = useDocumentStore.getState()
-    const { container } = render(<EditorShell closing={false} />)
+    const { container } = await renderShell()
     const panels = [
       { name: 'Media', selector: '.area-media-pool', scrollTop: 72 },
       { name: 'Inspector', selector: '.area-inspector', scrollTop: 48 },
@@ -282,8 +287,8 @@ describe('EditorShell', () => {
     }
   })
 
-  test('applies presets and temporarily expands the focused Inspector', () => {
-    const { container } = render(<EditorShell closing={false} />)
+  test('applies presets and temporarily expands the focused Inspector', async () => {
+    const { container } = await renderShell()
     const shell = container.querySelector<HTMLElement>('.app-shell')
     const mediaArea = container.querySelector('.area-media-pool')
     if (!shell || !mediaArea) throw new Error('Editor workspace missing')
@@ -427,8 +432,8 @@ describe('EditorShell', () => {
     })
   })
 
-  test('makes every editing surface inert while the project is closing', () => {
-    const { container } = render(<EditorShell closing />)
+  test('makes every editing surface inert while the project is closing', async () => {
+    const { container } = await renderShell(true)
 
     const shell = container.querySelector('.app-shell')
     expect(shell).toHaveAttribute('aria-busy', 'true')
@@ -449,8 +454,8 @@ describe('EditorShell', () => {
     }
   })
 
-  test('clears a hover placement preview when the project is replaced', () => {
-    render(<EditorShell closing={false} />)
+  test('clears a hover placement preview when the project is replaced', async () => {
+    await renderShell()
     act(() => {
       useTransportStore.getState().setMediaPlacementPreview({
         trackId: 'V1',
@@ -471,8 +476,8 @@ describe('EditorShell', () => {
     expect(useTransportStore.getState().mediaPlacementStatus).toBe('')
   })
 
-  test('window file dragleave invalidates a queued hover preview', () => {
-    render(<EditorShell closing={false} />)
+  test('window file dragleave invalidates a queued hover preview', async () => {
+    await renderShell()
     act(() => {
       useTransportStore.getState().setMediaPlacementPreview({
         trackId: 'V1',
@@ -491,7 +496,7 @@ describe('EditorShell', () => {
         items: [{ kind: 'file', type: 'image/png' }],
       },
     })
-    window.dispatchEvent(leave)
+    act(() => { window.dispatchEvent(leave) })
 
     expect(useTransportStore.getState().mediaPlacementPreview).toBeNull()
   })

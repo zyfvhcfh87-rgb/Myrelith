@@ -8,23 +8,11 @@ import {
   audioEffectAppendBudgetError,
 } from '../state/editorUi'
 import {
-  COMPRESSOR_EFFECT_TYPE,
-  COMPRESSOR_EFFECT_VERSION,
-  COMPRESSOR_LIMITS,
-  createCompressorEffect,
-  createLimiterEffect,
-  createNoiseGateEffect,
-  createParametricEqEffect,
+  AUDIO_EFFECT_REGISTRATIONS,
   EQ_BAND_GAIN_LIMITS,
   EQ_BAND_FREQ_LIMITS,
   EQ_BAND_Q_LIMITS,
   EQ_BAND_TYPES,
-  LIMITER_EFFECT_TYPE,
-  LIMITER_EFFECT_VERSION,
-  LIMITER_LIMITS,
-  NOISE_GATE_EFFECT_TYPE,
-  NOISE_GATE_EFFECT_VERSION,
-  NOISE_GATE_LIMITS,
   PARAMETRIC_EQ_EFFECT_TYPE,
   PARAMETRIC_EQ_EFFECT_VERSION,
   audioEffectRegistration,
@@ -167,102 +155,6 @@ function EqFields({
   )
 }
 
-function CompressorFields({
-  effect,
-  locked,
-  onPatch,
-}: {
-  effect: AudioEffectDescriptor
-  locked: boolean
-  onPatch: (patch: Record<string, number>) => void
-}) {
-  return (
-    <div className="inspector-effect-params">
-      {(Object.keys(COMPRESSOR_LIMITS) as (keyof typeof COMPRESSOR_LIMITS)[]).map((parameter) => {
-        const spec = COMPRESSOR_LIMITS[parameter]
-        return (
-          <NumberField
-            key={parameter}
-            label={spec.label}
-            value={Number(effect.params[parameter])}
-            min={spec.min}
-            max={spec.max}
-            step={spec.step}
-            disabled={locked}
-            testId={`inspector-audio-effect-${parameter}-${effect.id}`}
-            clamp
-            onCommit={(value) => onPatch({ [parameter]: value })}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
-function LimiterFields({
-  effect,
-  locked,
-  onPatch,
-}: {
-  effect: AudioEffectDescriptor
-  locked: boolean
-  onPatch: (patch: Record<string, number>) => void
-}) {
-  return (
-    <div className="inspector-effect-params">
-      {(Object.keys(LIMITER_LIMITS) as (keyof typeof LIMITER_LIMITS)[]).map((parameter) => {
-        const spec = LIMITER_LIMITS[parameter]
-        return (
-          <NumberField
-            key={parameter}
-            label={spec.label}
-            value={Number(effect.params[parameter])}
-            min={spec.min}
-            max={spec.max}
-            step={spec.step}
-            disabled={locked}
-            testId={`inspector-audio-effect-${parameter}-${effect.id}`}
-            clamp
-            onCommit={(value) => onPatch({ [parameter]: value })}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
-function NoiseGateFields({
-  effect,
-  locked,
-  onPatch,
-}: {
-  effect: AudioEffectDescriptor
-  locked: boolean
-  onPatch: (patch: Record<string, number>) => void
-}) {
-  return (
-    <div className="inspector-effect-params">
-      {(Object.keys(NOISE_GATE_LIMITS) as (keyof typeof NOISE_GATE_LIMITS)[]).map((parameter) => {
-        const spec = NOISE_GATE_LIMITS[parameter]
-        return (
-          <NumberField
-            key={parameter}
-            label={spec.label}
-            value={Number(effect.params[parameter])}
-            min={spec.min}
-            max={spec.max}
-            step={spec.step}
-            disabled={locked}
-            testId={`inspector-audio-effect-${parameter}-${effect.id}`}
-            clamp
-            onCommit={(value) => onPatch({ [parameter]: value })}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
 export default function AudioEffectStackInspector({
   doc,
   target,
@@ -278,15 +170,18 @@ export default function AudioEffectStackInspector({
   const statuses = useAudioEffectStatusStore((state) => state.statuses)
   // Each probe walks every audio effect in the document; the document
   // snapshot and this stack (stable per snapshot) fully determine the result.
-  const limits = useMemo(() => ({
-    eq: audioEffectAppendBudgetError(doc, stack, createParametricEqEffect('__audio-effect-budget-eq__')),
-    compressor: audioEffectAppendBudgetError(doc, stack, createCompressorEffect('__audio-effect-budget-compressor__')),
-    limiter: audioEffectAppendBudgetError(doc, stack, createLimiterEffect('__audio-effect-budget-limiter__')),
-    gate: audioEffectAppendBudgetError(doc, stack, createNoiseGateEffect('__audio-effect-budget-gate__')),
+  const choices = useMemo(() => AUDIO_EFFECT_REGISTRATIONS.map((registration) => {
+    const { type, version, defaultParams } = registration
+    const effect = { id: `__audio-effect-budget-${type}__`, type, version, enabled: true, params: { ...defaultParams } }
+    return {
+      effect,
+      label: type === PARAMETRIC_EQ_EFFECT_TYPE ? 'EQ' : registration.label.toLowerCase(),
+      reason: audioEffectAppendBudgetError(doc, stack, effect),
+    }
   }), [doc, stack])
   const addBudgetReasonBaseId = useId()
   const addBudgetReasons = [...new Set(
-    [limits.eq, limits.compressor, limits.limiter, limits.gate]
+    choices.map((choice) => choice.reason)
       .filter((reason): reason is string => reason !== null),
   )]
   const addBudgetReasonId = (reason: string | null): string | undefined => {
@@ -307,42 +202,18 @@ export default function AudioEffectStackInspector({
       <div className="inspector-section-bar">
         <h3 id={headingId}>{heading}</h3>
         <div className="inspector-effect-actions" aria-label={`Add ${heading.toLowerCase()}`}>
-          <button
-            type="button"
-            className="inspector-effect-add"
-            disabled={locked || limits.eq !== null}
-            aria-describedby={addBudgetReasonId(limits.eq)}
-            onClick={() => add(createParametricEqEffect(newId()))}
-          >
-            Add EQ
-          </button>
-          <button
-            type="button"
-            className="inspector-effect-add"
-            disabled={locked || limits.compressor !== null}
-            aria-describedby={addBudgetReasonId(limits.compressor)}
-            onClick={() => add(createCompressorEffect(newId()))}
-          >
-            Add compressor
-          </button>
-          <button
-            type="button"
-            className="inspector-effect-add"
-            disabled={locked || limits.limiter !== null}
-            aria-describedby={addBudgetReasonId(limits.limiter)}
-            onClick={() => add(createLimiterEffect(newId()))}
-          >
-            Add limiter
-          </button>
-          <button
-            type="button"
-            className="inspector-effect-add"
-            disabled={locked || limits.gate !== null}
-            aria-describedby={addBudgetReasonId(limits.gate)}
-            onClick={() => add(createNoiseGateEffect(newId()))}
-          >
-            Add noise gate
-          </button>
+          {choices.map(({ effect, label, reason }) => (
+            <button
+              key={effect.type}
+              type="button"
+              className="inspector-effect-add"
+              disabled={locked || reason !== null}
+              aria-describedby={addBudgetReasonId(reason)}
+              onClick={() => add({ ...effect, id: newId(), params: { ...effect.params } })}
+            >
+              Add {label}
+            </button>
+          ))}
           {AUDIO_EFFECT_PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -377,8 +248,9 @@ export default function AudioEffectStackInspector({
         : (
             <ol className="inspector-effect-list" aria-label={`Ordered ${heading.toLowerCase()}`}>
               {stack.map((effect, index) => {
+                const registration = audioEffectRegistration(effect.type)
                 const pending = {
-                  label: audioEffectRegistration(effect.type)?.label ?? effect.type,
+                  label: registration?.label ?? effect.type,
                   status: 'unsupported' as const,
                   detail: PENDING_AUDIO_EFFECT_DETAIL,
                 }
@@ -389,13 +261,8 @@ export default function AudioEffectStackInspector({
                 const label = hostStatuses.playback.label
                 const editableEq = effect.type === PARAMETRIC_EQ_EFFECT_TYPE
                   && effect.version === PARAMETRIC_EQ_EFFECT_VERSION
-                const editableCompressor = effect.type === COMPRESSOR_EFFECT_TYPE
-                  && effect.version === COMPRESSOR_EFFECT_VERSION
-                const editableLimiter = effect.type === LIMITER_EFFECT_TYPE
-                  && effect.version === LIMITER_EFFECT_VERSION
-                const editableNoiseGate = effect.type === NOISE_GATE_EFFECT_TYPE
-                  && effect.version === NOISE_GATE_EFFECT_VERSION
-                const resettable = audioEffectRegistration(effect.type)?.version === effect.version
+                const resettable = registration?.version === effect.version
+                const fields = resettable && registration.numericFields
                 const patch = (next: Record<string, string | number>): void => {
                   store().updateAudioEffectParams(target, effect.id, next)
                 }
@@ -433,14 +300,20 @@ export default function AudioEffectStackInspector({
                       (enabled) => store().setAudioEffectEnabled(target, effect.id, enabled),
                     )}
                     {editableEq && <EqFields effect={effect} locked={locked} onPatch={patch} />}
-                    {editableCompressor && (
-                      <CompressorFields effect={effect} locked={locked} onPatch={patch} />
-                    )}
-                    {editableLimiter && (
-                      <LimiterFields effect={effect} locked={locked} onPatch={patch} />
-                    )}
-                    {editableNoiseGate && (
-                      <NoiseGateFields effect={effect} locked={locked} onPatch={patch} />
+                    {fields && (
+                      <div className="inspector-effect-params">
+                        {Object.entries(fields).map(([parameter, spec]) => (
+                          <NumberField
+                            key={parameter}
+                            {...spec}
+                            value={Number(effect.params[parameter])}
+                            disabled={locked}
+                            testId={`inspector-audio-effect-${parameter}-${effect.id}`}
+                            clamp
+                            onCommit={(value) => patch({ [parameter]: value })}
+                          />
+                        ))}
+                      </div>
                     )}
                     <span className="inspector-note">Live: {hostStatuses.playback.detail}</span>
                     <span className="inspector-note">Export: {hostStatuses.export.detail}</span>

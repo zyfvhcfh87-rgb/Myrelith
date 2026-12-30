@@ -23,6 +23,7 @@ import {
   type DisposableStorageEstimate,
 } from './localDerivedStorage'
 import { errorMessage } from '../domain/errors'
+import { browserProjectTabDeps, withAvailableProjectLock, type ProjectTabDeps } from './projectTabCoordination'
 
 interface BrowserStorageEstimate {
   usage: number | null
@@ -36,13 +37,14 @@ export interface ProjectLibraryControllerDeps {
   queryPermission(handle: LocalProjectFileHandle): Promise<LocalProjectPermission>
   rememberRecentProject(record: RecentProjectRecord): Promise<void>
   forgetRecentProject(documentId: string): Promise<void>
-  deleteRecoveryJournal(journalId: string): Promise<void>
+  locks?: ProjectTabDeps['locks']
+  deleteRecoveryJournal(journalId: string, expectedSnapshotId: string): Promise<void>
   estimateBrowserStorage?(): Promise<BrowserStorageEstimate | null>
   estimateDisposableStorage?(): Promise<DisposableStorageEstimate>
   clearDisposableStorage?(): Promise<void>
 }
 
-async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> {
+export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> {
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null
   const estimate = await navigator.storage.estimate()
   const normalize = (value: number | undefined): number | null => (
@@ -51,6 +53,16 @@ async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> 
       : null
   )
   return { usage: normalize(estimate.usage), quota: normalize(estimate.quota) }
+}
+
+export function recoveryPayloadBytes(recoveries: readonly RecoveryJournalRecord[]): number {
+  return recoveries.reduce((total, record) => (
+    total + record.generations.reduce((generationTotal, generation) => (
+      generationTotal + new TextEncoder().encode(
+        generation.serializedProject,
+      ).byteLength
+    ), 0)
+  ), 0)
 }
 
 const realDeps: ProjectLibraryControllerDeps = {
@@ -64,8 +76,9 @@ const realDeps: ProjectLibraryControllerDeps = {
   forgetRecentProject: (documentId) => (
     localProjectStorage.forgetRecentProject(documentId)
   ),
-  deleteRecoveryJournal: (journalId) => (
-    localProjectStorage.deleteRecoveryJournal(journalId)
+  get locks() { return browserProjectTabDeps().locks },
+  deleteRecoveryJournal: (journalId, expectedSnapshotId) => (
+    localProjectStorage.deleteRecoveryJournal(journalId, expectedSnapshotId)
   ),
   estimateBrowserStorage,
   estimateDisposableStorage: () => localDerivedStorage.estimate(),
@@ -125,10 +138,20 @@ export class ProjectLibraryController {
     }
   }
 
+  private async discardReviewedCopy(entry: RecoveryJournalRecord | undefined): Promise<void> {
+    const snapshotId = entry?.latestRawSnapshotId ?? entry?.generations.at(-1)?.snapshotId
+    if (!entry || !snapshotId) throw new Error('This recovery copy is no longer available.')
+    const locks = this.deps.locks
+    if (!locks) throw new Error('This browser cannot verify exclusive access to the project.')
+    const discarded = await withAvailableProjectLock(entry.documentId, locks, () =>
+      this.deps.deleteRecoveryJournal(entry.journalId, snapshotId))
+    if (!discarded) throw new Error('This project is open in another tab. Close it before discarding recovery.')
+    this.recoveryRecords.delete(entry.journalId)
+  }
+
   async deleteRecoveryJournal(journalId: string): Promise<boolean> {
     try {
-      await this.deps.deleteRecoveryJournal(journalId)
-      this.recoveryRecords.delete(journalId)
+      await this.discardReviewedCopy(this.recoveryRecords.get(journalId))
       await this.refresh(true)
       return true
     } catch (cause) {
@@ -138,23 +161,23 @@ export class ProjectLibraryController {
   }
 
   async deleteRecoveryJournals(journalIds: readonly string[]): Promise<boolean> {
-    const exactIds = [...new Set(journalIds)].filter(
-      (journalId) => this.recoveryRecords.has(journalId),
-    )
-    if (exactIds.length === 0) return true
-    const results = await Promise.allSettled(
-      exactIds.map((journalId) => this.deps.deleteRecoveryJournal(journalId)),
-    )
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled') {
-        this.recoveryRecords.delete(exactIds[index] as string)
+    const reviewed = [...new Set(journalIds)]
+      .map((journalId) => this.recoveryRecords.get(journalId))
+      .filter((entry) => entry !== undefined)
+    if (reviewed.length === 0) return true
+    // Multiple selected journals can belong to the same project.
+    const failures: string[] = []
+    for (const entry of reviewed) {
+      try {
+        await this.discardReviewedCopy(entry)
+      } catch (cause) {
+        failures.push(errorMessage(cause))
       }
-    })
+    }
     await this.refresh(true)
-    const failed = results.filter((result) => result.status === 'rejected')
-    if (failed.length === 0) return true
+    if (!failures.length) return true
     this.publishError(
-      `Could not discard ${failed.length} of ${exactIds.length} selected recovery copies. No other local data was changed.`,
+      `Could not discard ${failures.length} of ${reviewed.length} selected recovery copies. ${failures[0]}`,
     )
     return false
   }
@@ -236,13 +259,7 @@ export class ProjectLibraryController {
     const disposableStorage = disposableStorageResult.status === 'fulfilled'
       ? disposableStorageResult.value
       : { bytes: 0, itemCount: 0 }
-    const recoveryBytes = recoveries.reduce((total, record) => (
-      total + record.generations.reduce((generationTotal, generation) => (
-        generationTotal + new TextEncoder().encode(
-          generation.serializedProject,
-        ).byteLength
-      ), 0)
-    ), 0)
+    const recoveryBytes = recoveryPayloadBytes(recoveries)
     const error = errors.length > 0 ? errors.join(' ') : null
     useProjectLibraryStore.setState({
       phase: error ? 'error' : 'ready',

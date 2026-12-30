@@ -98,19 +98,19 @@ non-negotiable rules. Re-read it at the start of every coding session.
     `workers/render-protocol.ts` (types only, no runtime),
   - `workers/render.worker.ts` remains the sole browser wiring entry and may
     import only `pipeline/lensRemapWebgl.ts` and `pipeline/static-image.ts` to
-    construct the injected production backends. Its owned
-    `workers/renderWorker/core.ts` may import `pipeline/render.ts` (the pure
-    compositing core: imports domain/ only, no browser I/O — the render worker
-    is its runtime host, as `export.ts` is the finite export host),
-    `pipeline/colorGradingRuntime.ts` (one bounded lookup cache and disposable
-    task queue, shared with finite export; replacement waits for the serial
-    composite chain), `pipeline/lensRemap.ts` and `pipeline/lensRemapWebgl.ts` (the bounded
-    source-space WebGL2 contract/backend owned by that worker),
-    `pipeline/static-image.ts` (the bounded browser/worker-safe still-image
-    inspection + decode boundary). The focused
-    `workers/renderWorker/contracts.ts` and `workers/renderWorker/state.ts`
-    collaborators may type-import only the corresponding render/lens/static
-    contracts they describe; they add no runtime pipeline edge,
+    construct the injected production backends. Within `workers/renderWorker/`,
+    only two collaborators may import pipeline modules at runtime.
+    `effectsAndScopes.ts` hosts `pipeline/render.ts` for preview and owns the
+    serial composite chain, the bounded grading cache and task queue from
+    `pipeline/colorGradingRuntime.ts`, the source-space WebGL2 contract and
+    backend from `pipeline/lensRemap.ts` and `pipeline/lensRemapWebgl.ts`,
+    and the optional accelerator from `pipeline/pixelEffectsWebgl.ts`.
+    Finite export owns separate instances of those resources.
+    `staticImages.ts` may import only `pipeline/static-image.ts` for bounded
+    still-image inspection, decode and resident-byte accounting.
+    `core.ts` and `pluginEffects.ts` may type-import only `pipeline/render.ts`.
+    `state.ts` may type-import render and static-image contracts, and
+    `contracts.ts` may type-import those plus the lens-remap WebGL backend,
   - `workers/motion-analysis.worker.ts` may import only
     `pipeline/motionAnalysisDecode.ts` (the bounded sequential decode and
     grayscale core) and `pipeline/motionAnalysisProtocol.ts` (its serializable
@@ -189,12 +189,24 @@ referenced tables into the receiving project, independently of library deletion.
 `pipeline/colorGradingRuntime.ts` owns a serialized 2 MiB/256-entry derived cache
 and disposable task queue for each render owner. Clip, adjustment, track/master,
 expanded child composition and trusted-plugin stages use the same evaluator.
-Replacement and disposal wait for borrowed work; new grading yields every 4,096
+Replacement and disposal wait for borrowed work. CPU grading yields every 4,096
 pixels and enters the aggregate frame/surface budget. Enabled unavailable grading
 blocks export. Preview bypass reports its reason without rewriting descriptors.
 App-owned gestures publish temporary data-only documents through transport state,
 then commit one validated edit. See [the grading contract](docs/COLOR_GRADING.md)
 for exact math, supported LUTs, limits and qualification evidence.
+
+The compositor may borrow `pipeline/pixelEffectsWebgl.ts` through the scratch
+surface provider. One synchronous upload and copy handles a complete eligible
+stack of corrections, curves, wheels, 1D/3D LUTs, box blur, sharpen and vignette.
+RGBA8 ping-pong passes preserve descriptor and blur-axis rounding. CPU lookup
+tokens identify a separate 2 MiB/256-entry texture LRU including upload scratch.
+Program reserves the larger of CPU and GPU work. GPU admission counts three
+RGBA8 surfaces, both lookup caches, retained lens surfaces and export readback.
+Before CPU work, lens reallocation or a resize, the owner releases optional
+storage. Plugin and unsupported stacks stay on the CPU. GL errors or context
+loss retire the backend and retry the untouched input on the CPU. Worker close
+and sink release dispose all GL resources and the owned canvas.
 
 ## Optional multicam monitoring
 
@@ -708,7 +720,7 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   coordinates. The render worker may resize and reuse only preview surfaces;
   export always requests an explicit full-resolution profile.
 
-## Crossfade planning, composition, and audio
+## Transition planning, composition, and audio
 
 - `domain/crossfadePlan.ts` is the pure authority for one authored seam: exact
   centered integer-frame geometry, genuine per-stream handle capacity, visual
@@ -729,7 +741,11 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   renders each complete transformed/effected/opacity-adjusted leg
   to a reusable transparent surface, combines premultiplied weighted pixels in
   declared Canvas2D sRGB, then composites the isolated group over lower tracks
-  exactly once. Scratch surfaces, cached text layouts, and borrowed frames
+  exactly once. Schema 25 keeps the same group for every visual transition.
+  Dips weight one clip against a solid fill, skipping zero-weight requests.
+  Wipes and slides crop the finished legs at one physical pixel boundary,
+  with slides moving the source edges. All types share linked audio curves.
+  Scratch surfaces, cached text layouts, and borrowed frames
   retain explicit bounded owners.
 - `pipeline/render.ts` evaluates each active adjustment in the same shared
   compositor used by preview and export. It borrows the existing transition-leg
@@ -834,7 +850,7 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   absolute linear or equal-power envelope. Track gain/pan multiply after
   those envelopes; the master bus multiplies after the sum. Clip, track, and
   master audio-effect stacks are ordered descriptors on those same buses.
-  Ready EQ, compressor, limiter, and bounded noise-gate stages share one JS stereo block
+  Ready EQ, compressor, limiter, noise gate and three-band noise reduction share one JS stereo block
   processor for live playback and export; unknown, invalid, and disabled
   entries stay preserved and bypassed. Web Audio
   schedules that plan against the shared audio anchor; export evaluates it

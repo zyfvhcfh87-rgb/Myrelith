@@ -21,6 +21,7 @@ import {
   type DeliveryKind,
   type ExportSettingsUnion,
 } from '../domain/deliveryProduct'
+import { BUFFERED_DOWNLOAD_GUIDANCE, PNG_DOWNLOAD_GUIDANCE } from './localAccessCopy'
 import ExportProfilePicker, {
   type ExportPresetAvailability,
 } from './ExportProfilePicker'
@@ -283,19 +284,29 @@ export function ExportConfiguration({
           <label htmlFor="export-png-destination">PNG destination
             <select
               id="export-png-destination"
+              aria-describedby={directoryPickerAvailability.available ? undefined : 'export-png-destination-help'}
               value={pngDestination}
               disabled={phase !== 'configure'}
               onChange={(event) => onPngDestination(event.target.value as 'download' | 'directory')}
             >
               <option value="download">Browser download ZIP</option>
-              <option value="directory">Chosen folder</option>
+              <option value="directory" disabled={!directoryPickerAvailability.available}>
+                Chosen folder
+              </option>
             </select>
           </label>
+          {!directoryPickerAvailability.available && (
+            <p className="export-description" id="export-png-destination-help">
+              {directoryPickerAvailability.reason} {PNG_DOWNLOAD_GUIDANCE}
+            </p>
+          )}
           <label className="export-delivery-option">
             <input
               type="checkbox"
-              checked={pngOverwrite}
-              disabled={phase !== 'configure'}
+              checked={pngDestination === 'directory' && pngOverwrite}
+              disabled={phase !== 'configure'
+                || pngDestination !== 'directory'
+                || !directoryPickerAvailability.available}
               onChange={(event) => onPngOverwrite(event.target.checked)}
             />
             Overwrite existing PNG files in the chosen folder
@@ -330,6 +341,10 @@ export function ExportConfiguration({
             {alphaAv1Supported && <option value="av1">AV1 in WebM</option>}
           </select>
         </label>
+      )}
+
+      {deliveryKind !== 'image-sequence' && !filePickerAvailability.available && (
+        <p className="export-description" id="export-download-help">{BUFFERED_DOWNLOAD_GUIDANCE}</p>
       )}
 
       <dl className="export-profile">
@@ -370,8 +385,6 @@ export function ExportConfiguration({
           onChangeProfile={onChangeProfile}
           onDraftValidityChange={onDraftValidityChange}
         />
-      ) : pngDestination === 'directory' && deliveryKind === 'image-sequence' && !directoryPickerAvailability.available ? (
-        <p className="export-error" role="alert">{directoryPickerAvailability.reason}</p>
       ) : null}
 
       <div

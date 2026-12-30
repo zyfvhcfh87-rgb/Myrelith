@@ -14,7 +14,7 @@ async function enter(page: Page) {
   await page.getByRole('button', { name: 'Start a new project' }).click()
   await page.getByLabel('Project name').fill('Milestone captions')
   await page.getByRole('button', { name: 'Create project', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Captions', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tools', exact: true })).toBeVisible()
   await page.evaluate(async () => {
     const f = '/src/test/titleOwnerFixtures.ts', c = '/src/domain/captions.ts'
     const p = '/src/domain/projectFile.ts', l = '/src/app/projectController.ts'
@@ -30,7 +30,8 @@ async function enter(page: Page) {
     if ((await lifecycle.openProjectFile(new File([wire], 'captions.myrelith'))).status !== 'ready') throw new Error('Portable setup failed')
     if ((await lifecycle.activateResumedProject()).status !== 'activated') throw new Error('Activation failed')
   })
-  await page.getByRole('button', { name: 'Captions', exact: true }).click()
+  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Captions', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Caption editor' })).toBeVisible()
 }
 async function state(page: Page) {
@@ -83,12 +84,16 @@ test('caption batch and style review are atomic and survive actual Save/Open wit
   expect(download.suggestedFilename()).toMatch(/\.myrelith$/)
   const path = info.outputPath(download.suggestedFilename()); await download.saveAs(path)
   expect(await readFile(path, 'utf8')).not.toMatch(/blob:|retainedCaptionOwners|effectDocumentPreview/)
-  page.on('dialog', dialog => void dialog.accept())
-  await page.getByRole('button', { name: 'Projects', exact: true }).click()
+  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Projects', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave project' }).click()
   await page.getByRole('button', { name: 'Open a project', exact: true }).click()
   await page.getByLabel('Choose a Myrelith project file', { exact: true }).setInputFiles(path)
   await page.getByRole('button', { name: 'Open project', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Captions', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  const captions = page.getByRole('menuitem', { name: 'Captions', exact: true })
+  await expect(captions).toBeVisible()
+  await expect(captions).toBeEnabled()
   expect((await state(page)).project).toEqual(styled.project)
   expect((await state(page)).past).toBe(0)
   expect((await state(page)).owners).toEqual({})

@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest'
 import { attributeClip } from '../test/clipAttributeFixtures'
 import { expandedTitleProject } from '../test/titleOwnerFixtures'
 import { createAdjustmentItem } from './adjustmentItems'
+import { colorGradingPlanError, gradingPlanStacks } from './colorGradingBudget'
+import { EMPTY_COLOR_GRADING_CONTEXT } from './colorGradingEffects'
+import { COLOR_WHEELS_TYPE, DEFAULT_COLOR_WHEELS } from './colorWheels'
 import { COLOR_LUT_LIMITS } from './colorLut'
 import { COLOR_CURVES_TYPE, DEFAULT_COLOR_CURVES } from './colorCurves'
 import { createMaskEffect, DEFAULT_MASK_BEZIER_PATH } from './effectStack'
@@ -31,6 +34,30 @@ function fixture() {
 }
 
 describe('shared frame and document pixel admission', () => {
+  test('4K dip charges nine wheels on one visible leg, no midpoint readback and an independent track bus', () => {
+    const { doc, clip } = fixture()
+    const to = attributeClip('to', 60)
+    for (const leg of [clip, to]) leg.effects = Array.from({ length: 9 }, (_, i) => ({
+      id: leg.id + i, type: COLOR_WHEELS_TYPE, version: 1, enabled: true, params: { ...DEFAULT_COLOR_WHEELS, gainR: 1.1 },
+    }))
+    doc.tracks[0].clips.push(to)
+    doc.tracks[0].transitions = [{ id: 'dip', type: 'dip-to-white', fromClipId: clip.id, toClipId: to.id,
+      durationFrames: 3, audio: { enabled: false, curve: 'linear' } }]
+    const planAt = (frame: number) => videoCompositionPlanAtFrame(doc, frame, BOUNDS)
+    for (const frame of [59, 60, 61]) {
+      const plan = planAt(frame)
+      expect(plan.items[0].kind).toBe('crossfade')
+      expect(colorGradingPlanError(plan, 3840, 2160, EMPTY_COLOR_GRADING_CONTEXT, 'fail', true)).toBeNull()
+      expect(gradingPlanStacks(plan).flat()).toHaveLength(frame === 60 ? 0 : 9)
+      expect(videoPixelWorkBudget(plan, UHD).readbackBytes).toBe(frame === 60 ? 0 : PIXELS * 4)
+    }
+    clip.opacity = 0
+    expect(videoPixelWorkBudget(planAt(59), UHD).readbackBytes).toBe(0)
+    doc.tracks[0].videoEffects = [CURVE]
+    expect(gradingPlanStacks(planAt(60)).flat()).toEqual([CURVE])
+    expect(videoPixelWorkBudget(planAt(60), UHD).readbackBytes).toBe(PIXELS * 4)
+  })
+
   test.each([
     ['box-blur', 'radius', 0, 32, {}], ['outline', 'width', 0, 32, {}],
     ['drop-shadow', 'opacity', 0, 1, {}], ['sharpen', 'amount', 0, 2, {}],
@@ -132,7 +159,9 @@ describe('shared frame and document pixel admission', () => {
       .toBe(PIXELS * 9 + COLOR_LUT_LIMITS.runtimeBytes)
     const { doc: plain } = fixture(), gradeOnly = structuredClone(plain)
     gradeOnly.tracks[0].clips[0].effects = [CURVE]
-    expect(peakPixelStackWork([documentPixelWorkBudget(plain, UHD), documentPixelWorkBudget(gradeOnly, UHD)]).peakAdditionalBytes)
+    expect(documentPixelWorkBudget(gradeOnly, UHD).peakAdditionalBytes)
+      .toBe(PIXELS * 12 + 2 * COLOR_LUT_LIMITS.runtimeBytes)
+    expect(peakPixelStackWork([documentPixelWorkBudget(plain, UHD, undefined, false), documentPixelWorkBudget(gradeOnly, UHD, undefined, false)]).peakAdditionalBytes)
       .toBe(PIXELS * 9 + COLOR_LUT_LIMITS.runtimeBytes)
   })
   test('grading in a sibling stack does not shorten the shared mask-then-spatial lifetime', () => {

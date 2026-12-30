@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { defaultClipAnimation } from '../domain/clipAnimation'
 import { defaultClipVisualSettings } from '../domain/clipInspector'
 import {
@@ -101,6 +101,8 @@ describe('dynamic zoom store history', () => {
   })
 
   test('idempotent and rejected actions preserve history and redo by reference', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const source = { width: 1920, height: 1080 }
     const request = dynamicZoomRequestFromPreset('gentle-in', 90)
     useDocumentStore.getState().applyDynamicZoom('clip-1', source, request)
@@ -127,9 +129,14 @@ describe('dynamic zoom store history', () => {
     expect(unchanged).toMatchObject({ ok: true, changed: false })
     expect(useDocumentStore.getState().doc).toBe(afterRedo.doc)
     expect(useDocumentStore.getState().past).toBe(afterRedo.past)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] applyDynamicZoom rejected: clip missing not found',
+    )
   })
 
   test('reports budget rejection authoritatively without changing identity or history', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const capped = makeDoc()
     capped.tracks[0].clips[0] = clipWithAnimationKeyframeCount(capped.tracks[0].clips[0])
     useDocumentStore.getState().setDoc(capped)
@@ -150,5 +157,8 @@ describe('dynamic zoom store history', () => {
     expect(useDocumentStore.getState().doc).toBe(before.doc)
     expect(useDocumentStore.getState().past).toBe(before.past)
     expect(useDocumentStore.getState().future).toBe(before.future)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] applyDynamicZoom rejected: dynamic zoom would exceed the document keyframe budget',
+    )
   })
 })

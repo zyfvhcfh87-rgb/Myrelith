@@ -44,15 +44,20 @@ test('local 1D and native 33-cube workers produce portable, undoable tables with
     state.redo()
     if (useDocumentStore.getState().project.colorLuts !== expected) throw new Error('Redo copied immutable table records')
     // The only input to reopening is the portable text; no source File is retained.
+    const wire = JSON.parse(serialized)
     const loaded = parseProjectFile(serialized)
     state.setProject(loaded)
-    return { format: loaded.formatVersion, schema: loaded.sequences[0].schemaVersion,
+    return {
+      format: wire.formatVersion, schema: wire.sequences[0].schemaVersion,
       sizes: loaded.colorLuts.map((entry: { size: number }) => entry.size),
       sameData: serializeProjectFile(createProjectFileSnapshot(loaded, [])) === serialized,
       history: useDocumentStore.getState().past.length, serializedCharacters: serialized.length,
       digest: [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized)))].join(',') }
   })
-  expect(result).toMatchObject({ format: 8, schema: 21, sizes: [2, 33], sameData: true, history: 0 })
+  expect(result).toMatchObject({
+    format: 8, schema: 25,
+    sizes: [2, 33], sameData: true, history: 0,
+  })
   expect(result.serializedCharacters).toBeLessThan(2_000_000)
   await expect(page.getByRole('button', { name: 'Commands' })).toBeVisible()
   expect(await page.locator('vite-error-overlay').count()).toBe(0)

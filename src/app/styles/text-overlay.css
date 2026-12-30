@@ -1,9 +1,9 @@
 .text-overlay-dialog {
   width: min(520px, calc(100vw - 32px));
   padding: 0;
-  color: #dbe4ee;
-  background: #17191d;
-  border: 1px solid #48515e;
+  color: var(--overlay-dialog-text);
+  background: var(--overlay-dialog-bg);
+  border: 1px solid var(--border-dialog-strong);
   border-radius: 10px;
   box-shadow: 0 24px 80px rgb(0 0 0 / 65%);
 }
@@ -14,7 +14,7 @@
 
 .text-overlay-dialog-card {
   display: grid;
-  gap: 16px;
+  gap: var(--space-lg);
   padding: 18px;
 }
 
@@ -23,25 +23,25 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
 }
 
 .text-overlay-dialog h2 {
   margin: 0;
-  color: #f3f7fb;
+  color: var(--overlay-heading);
   font-size: 18px;
 }
 
 .text-overlay-dialog p {
   margin: 4px 0 0;
-  color: #929eac;
+  color: var(--overlay-description);
   font-size: 11px;
 }
 
 .text-overlay-dialog-close {
   width: 30px;
   height: 30px;
-  color: #aeb7c2;
+  color: var(--overlay-close);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 5px;
@@ -57,7 +57,7 @@
 .text-overlay-dialog-field {
   display: grid;
   gap: 5px;
-  color: #aab4c0;
+  color: var(--overlay-label);
   font-size: 11px;
 }
 
@@ -67,9 +67,9 @@
   box-sizing: border-box;
   width: 100%;
   padding: 7px 8px;
-  color: #edf3f9;
-  background: #101216;
-  border: 1px solid #3d4652;
+  color: var(--overlay-input-text);
+  background: var(--bg-dialog-input);
+  border: 1px solid var(--overlay-input-border);
   border-radius: 5px;
   font: inherit;
 }
@@ -85,18 +85,18 @@
 .text-overlay-dialog textarea:focus-visible,
 .text-overlay-dialog input:focus-visible,
 .text-overlay-dialog select:focus-visible {
-  outline: 2px solid #82bfff;
+  outline: 2px solid var(--overlay-focus);
   outline-offset: 2px;
 }
 
 .text-overlay-dialog-status {
   min-height: 16px;
-  color: #8e9aa7;
+  color: var(--overlay-status);
   font-size: 11px;
 }
 
 .text-overlay-dialog-status[role='alert'] {
-  color: #ff9b9b;
+  color: var(--overlay-alert);
 }
 
 .text-overlay-dialog footer {
@@ -112,15 +112,15 @@
 }
 
 .text-overlay-dialog-cancel {
-  color: #b6c0cb;
-  background: #252a31;
-  border: 1px solid #414953;
+  color: var(--overlay-cancel-text);
+  background: var(--bg-secondary-raised);
+  border: 1px solid var(--overlay-cancel-border);
 }
 
 .text-overlay-dialog-submit {
-  color: #fff;
-  background: #3974ad;
-  border: 1px solid #5895cd;
+  color: var(--text-on-accent);
+  background: var(--overlay-submit-bg);
+  border: 1px solid var(--overlay-submit-border);
 }
 
 .text-overlay-dialog-submit:disabled {

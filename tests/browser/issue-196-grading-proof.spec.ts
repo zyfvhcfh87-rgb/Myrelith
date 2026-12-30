@@ -50,7 +50,11 @@ test('bounded CPU grading timing matrix includes real task yields, 4K work and d
         const geometry = { surfaceWidth: width, surfaceHeight: height, projectWidth: width, projectHeight: height }
         for (const candidate of candidates) for (const count of [1, 8]) {
           const effects = Array(count).fill(candidate.effect), measured: number[] = []
-          for (let sample = 0; sample < 12; sample++) {
+          // With only ten samples nearest-rank p95 is the maximum. Collect
+          // twenty for the short single-stage runs so one scheduling pause
+          // doesn't decide the gate. Keep both warmups and every measurement.
+          const sampleCount = count === 1 ? 20 : 10
+          for (let sample = 0; sample < sampleCount + 2; sample++) {
             pixels.set(source)
             const start = performance.now(); await runtime.apply(pixels, effects, geometry)
             if (sample >= 2) measured.push(performance.now() - start)

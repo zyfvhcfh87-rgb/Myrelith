@@ -30,3 +30,26 @@ test('does not delete data when an owner cannot drain and restores admission aft
     expect(derivedDataIsClearing()).toBe(false)
   } finally { unregister() }
 })
+
+test('speech-only cleanup spares unrelated owners and full cleanup still waits for everyone', async () => {
+  const speech = vi.fn(async () => {})
+  const motion = vi.fn(async () => {})
+  const proxy = vi.fn(async () => {})
+  const disposable = vi.fn(async () => {})
+  const remove = [
+    registerDerivedDataOwner(speech, 'speech'),
+    registerDerivedDataOwner(motion, 'analysis'),
+    registerDerivedDataOwner(proxy, 'proxy'),
+    registerDerivedDataOwner(disposable),
+  ]
+  const clear = vi.fn(async () => {})
+  try {
+    await withDerivedDataOwnersDrained(clear, 'speech')
+    expect(speech).toHaveBeenCalledBefore(clear)
+    for (const unrelated of [motion, proxy, disposable]) expect(unrelated).not.toHaveBeenCalled()
+    clear.mockClear()
+    await withDerivedDataOwnersDrained(clear)
+    expect(speech).toHaveBeenCalledTimes(2)
+    for (const owner of [motion, proxy, disposable]) expect(owner).toHaveBeenCalledBefore(clear)
+  } finally { for (const unregister of remove) unregister() }
+})

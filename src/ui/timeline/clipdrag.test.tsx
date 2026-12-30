@@ -1048,3 +1048,79 @@ describe('linked clip gestures (A/V pairs)', () => {
     expect(audClip().timelineRange.startFrame).toBe(100)
   })
 })
+
+describe('audio fade handles', () => {
+  function audioLane(locked = false, duration = 50, fadeInFrames = 5, fadeOutFrames = 10) {
+    const audio = makeClip('sound', 20, duration)
+    audio.audio = { enabled: true, balance: 0, fadeInFrames, fadeOutFrames }
+    const lane = { ...makeTrack('A1', [audio], 'audio'), locked }
+    doc().setDoc({ ...makeDoc(), tracks: [lane] })
+    transport().setTool('select')
+    transport().setZoom(2)
+    render(<Track track={lane} />)
+    return screen.getByTestId('clip-sound')
+  }
+
+  test.each([
+    ['fade-in', 200, 35, 40, 10],
+    ['fade-out', -200, -35, 5, 45],
+  ] as const)('clamps %s against the opposite fade, previews and commits once', async (mode, dx, delta, fadeInFrames, fadeOutFrames) => {
+    const clip = audioLane()
+    expect(clip.querySelectorAll('.clip-fade-ramp')).toHaveLength(2)
+    const before = doc().doc
+    fireEvent.pointerDown(screen.getByTestId(`clip-sound-${mode}`), { pointerId: 12, clientX: 250 })
+    fireEvent.pointerMove(clip, { pointerId: 12, clientX: 250 + dx })
+    await waitFor(() => expect(transport().editPreview).toMatchObject({ kind: mode, deltaFrames: delta }))
+    expect(doc().doc).toBe(before)
+    expect(doc().past).toHaveLength(0)
+    fireEvent.pointerUp(clip, { pointerId: 12, clientX: 250 + dx })
+    expect(transport().editPreview).toBeNull()
+    expect(doc().doc.tracks[0].clips[0].audio).toMatchObject({ fadeInFrames, fadeOutFrames })
+    expect(doc().past).toHaveLength(1)
+    act(() => doc().undo())
+    expect(doc().doc).toBe(before)
+  })
+
+  test.each([
+    ['fade-in', -2, 20, 40], ['fade-out', 2, 50, 10],
+  ] as const)('clicking or returning %s to its origin preserves overlapping fades', (mode, dx, fadeInFrames, fadeOutFrames) => {
+    const clip = audioLane(false, 60, 50, 40)
+    const handle = screen.getByTestId(`clip-sound-${mode}`)
+    const before = doc()
+    const commit = vi.fn()
+    const unsubscribe = useDocumentStore.subscribe(commit)
+    try {
+      for (const move of [false, true]) {
+        fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100 })
+        if (move) fireEvent.pointerMove(clip, { pointerId: 3, clientX: 150 })
+        fireEvent.pointerUp(clip, { pointerId: 3, clientX: 100 })
+      }
+      expect(commit).not.toHaveBeenCalled()
+      expect(doc()).toBe(before)
+      expect(doc().past).toHaveLength(0)
+      fireEvent.pointerDown(handle, { pointerId: 4, clientX: 100 })
+      fireEvent.pointerUp(clip, { pointerId: 4, clientX: 100 + dx })
+      expect(doc().doc.tracks[0].clips[0].audio).toMatchObject({ fadeInFrames, fadeOutFrames })
+      expect(doc().past).toHaveLength(1)
+    } finally { unsubscribe() }
+  })
+
+  test('cancel and stale release discard drafts, locked lanes and other tools have no handles', () => {
+    const clip = audioLane()
+    const handle = screen.getByTestId('clip-sound-fade-in')
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 0 })
+    fireEvent.pointerCancel(clip, { pointerId: 3 })
+    expect(transport().editPreview).toBeNull()
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: 0 })
+    act(() => doc().setDoc(structuredClone(doc().doc)))
+    fireEvent.pointerUp(clip, { pointerId: 4, clientX: 35 })
+    expect(doc().past).toHaveLength(0)
+    act(() => transport().setTool('trim'))
+    expect(screen.queryByTestId('clip-sound-fade-in')).toBeNull()
+    act(() => {
+      doc().setTrackFlags('A1', { locked: true })
+      transport().setTool('select')
+    })
+    expect(screen.queryByTestId('clip-sound-fade-out')).toBeNull()
+  })
+})

@@ -27,6 +27,7 @@
 
 import { memo, useMemo } from 'react'
 import type { Clip, TrackId, TrackKind } from '../../domain/schema'
+import { clipAudioSettings } from '../../domain/clipInspector'
 import { findClip } from '../../domain/selectors'
 import { useDocumentStore } from '../../state/documentStore'
 import { useMediaStore } from '../../state/mediaStore'
@@ -119,6 +120,8 @@ function ClipView({
     (s) =>
       s.dragPreview?.clipId === clip.id || s.editPreview?.clipId === clip.id,
   )
+  const canFade = useDocumentStore((s) => trackKind === 'audio' && tool === 'select'
+    && s.doc.tracks.some(track => track.id === trackId && !track.locked && !track.hidden))
   const documentRate = useDocumentStore((s) => s.doc.frameRate)
 
   // Both visuals map the asset's FULL source duration. The waveform crops a
@@ -139,6 +142,7 @@ function ClipView({
     announceRef,
     onBodyPointerDown,
     onEdgePointerDown,
+    onFadePointerDown,
     onKeyDown,
     onPointerMove,
     onPointerUp,
@@ -197,6 +201,11 @@ function ClipView({
     )
   const markerStride = Math.max(1, Math.ceil(allMarkers.length / 128))
   const markers = allMarkers.filter((_, index) => index % markerStride === 0)
+  const { fadeInFrames, fadeOutFrames } = clipAudioSettings(clip)
+  const fades = [
+    { mode: 'fade-in', label: 'Fade in', frames: fadeInFrames + (editPreview?.kind === 'fade-in' ? editPreview.deltaFrames : 0) },
+    { mode: 'fade-out', label: 'Fade out', frames: fadeOutFrames - (editPreview?.kind === 'fade-out' ? editPreview.deltaFrames : 0) },
+  ] as const
   const exposesInteractiveSemantics = hasVisibleSlice || ownsLiveGesture
 
   return (
@@ -220,7 +229,7 @@ function ClipView({
       aria-pressed={exposesInteractiveSemantics ? isSelected : undefined}
       aria-keyshortcuts={
         exposesInteractiveSemantics
-          ? 'Control+ArrowLeft Control+ArrowRight Meta+ArrowLeft Meta+ArrowRight [ ] ArrowLeft ArrowRight Enter Escape'
+          ? 'Control+ArrowLeft Control+ArrowRight Meta+ArrowLeft Meta+ArrowRight [ ] ArrowLeft ArrowRight Enter Space Escape'
           : undefined
       }
       title={interactionTitle}
@@ -283,6 +292,35 @@ function ClipView({
         aria-live="polite"
       />
       <ClipVisualLayer clipId={clip.id} visual={presentation.visual} />
+      {hasVisibleSlice && canFade && fades.map(({ mode, frames, label }) => {
+        const incoming = mode === 'fade-in'
+        const edge = incoming ? presentation.previewedClipStartFrame
+          : presentation.previewedClipStartFrame + presentation.previewedClipDurationFrames
+        const tip = edge + (incoming ? frames : -frames)
+        const start = Math.max(presentation.displayedStartFrame, Math.min(edge, tip))
+        const end = Math.min(presentation.displayedEndFrame, Math.max(edge, tip))
+        const local = (frame: number) => (frame - presentation.displayedStartFrame) * zoom
+        const height = (frame: number) => 100 * Math.abs(frame - tip) / frames
+        return (
+          <span key={mode} aria-hidden="true">
+            {start < end && (
+              <svg className="clip-fade-ramp" style={{ left: local(start), width: (end - start) * zoom }}
+                viewBox="0 0 100 100" preserveAspectRatio="none">
+                <path d={`M0 0 V${height(start)} L100 ${height(end)} V0`} />
+              </svg>
+            )}
+            {tip >= presentation.displayedStartFrame && tip <= presentation.displayedEndFrame && (
+              <div
+                className={`clip-fade-handle ${mode}`}
+                data-testid={`clip-${clip.id}-${mode}`}
+                title={`${label} · ${frames} frames`}
+                style={{ left: `clamp(0px, ${local(tip) - (incoming ? 11 : 1)}px, 100% - 12px)` }}
+                onPointerDown={(event) => onFadePointerDown(event, mode)}
+              />
+            )}
+          </span>
+        )
+      })}
       {hasVisibleSlice && hasSpeedLane && (
         <ClipAutomationLane
           clip={clip}

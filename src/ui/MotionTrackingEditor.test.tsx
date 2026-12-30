@@ -147,6 +147,7 @@ function plan(): MotionTrackingPlan {
 }
 
 beforeEach(() => {
+  useTransportStore.getState().setPlayheadFrame(12)
   const item = clip()
   useDocumentStore.getState().setDoc(doc(item))
   useMediaStore.setState({ descriptors: new Map([[descriptor.id, descriptor]]) })
@@ -178,7 +179,7 @@ describe('MotionTrackingEditor', () => {
     useDocumentStore.getState().setDoc(doc(item))
     useMotionTrackingSelectionStore.getState().beginPicking(item.id, 'point')
 
-    render(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    render(<MotionTrackingEditor clip={item} locked={false} />)
 
     expect(screen.getByRole('button', { name: 'Pick point' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Draw box' })).toBeDisabled()
@@ -193,7 +194,7 @@ describe('MotionTrackingEditor', () => {
 
   test('offers only separate visual clips as tracking targets', async () => {
     const item = clip()
-    render(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    render(<MotionTrackingEditor clip={item} locked={false} />)
 
     const target = await screen.findByRole('combobox', { name: 'Motion tracking target clip' })
     expect(target).toHaveValue('target')
@@ -204,8 +205,8 @@ describe('MotionTrackingEditor', () => {
   test('pins the Program Monitor selection frame through analyze and apply', async () => {
     const user = userEvent.setup()
     const item = clip()
-    const { rerender } = render(
-      <MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />,
+    render(
+      <MotionTrackingEditor clip={item} locked={false} />,
     )
     await user.click(screen.getByRole('button', { name: 'Pick point' }))
     act(() => useMotionTrackingSelectionStore.getState().setSelection(
@@ -215,7 +216,7 @@ describe('MotionTrackingEditor', () => {
     ))
     expect(screen.getByText('Selection pinned to project frame 12.')).toBeInTheDocument()
 
-    rerender(<MotionTrackingEditor clip={item} locked={false} playheadFrame={20} />)
+    act(() => useTransportStore.getState().setPlayheadFrame(20))
     await user.click(screen.getByRole('button', { name: 'Analyze' }))
     await waitFor(() => expect(mocks.analyze).toHaveBeenCalledWith({
       sourceClipId: item.id,
@@ -233,8 +234,9 @@ describe('MotionTrackingEditor', () => {
   test('previews only between the first and last accepted tracking keyframes', async () => {
     const user = userEvent.setup()
     const item = clip()
-    const { rerender } = render(
-      <MotionTrackingEditor clip={item} locked={false} playheadFrame={11} />,
+    useTransportStore.getState().setPlayheadFrame(11)
+    render(
+      <MotionTrackingEditor clip={item} locked={false} />,
     )
     await user.click(screen.getByRole('button', { name: 'Pick point' }))
     act(() => useMotionTrackingSelectionStore.getState().setSelection(
@@ -247,21 +249,21 @@ describe('MotionTrackingEditor', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Preview accepted tracking at the playhead' }))
 
     expect(useTransportStore.getState().clipVisualPreview).toBeNull()
-    rerender(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    act(() => useTransportStore.getState().setPlayheadFrame(12))
     await waitFor(() => expect(useTransportStore.getState().clipVisualPreview).toMatchObject({
       owner: 'motion-tracking',
       clipId: 'target',
     }))
-    rerender(<MotionTrackingEditor clip={item} locked={false} playheadFrame={13} />)
+    act(() => useTransportStore.getState().setPlayheadFrame(13))
     await waitFor(() => expect(useTransportStore.getState().clipVisualPreview?.clipId).toBe('target'))
-    rerender(<MotionTrackingEditor clip={item} locked={false} playheadFrame={14} />)
+    act(() => useTransportStore.getState().setPlayheadFrame(14))
     await waitFor(() => expect(useTransportStore.getState().clipVisualPreview).toBeNull())
   })
 
   test('invalidates a ready result when the requested direction changes', async () => {
     const user = userEvent.setup()
     const item = clip()
-    render(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    render(<MotionTrackingEditor clip={item} locked={false} />)
     await user.click(screen.getByRole('button', { name: 'Pick point' }))
     act(() => useMotionTrackingSelectionStore.getState().setSelection(
       item.id,
@@ -290,10 +292,10 @@ describe('MotionTrackingEditor', () => {
       visual: defaultClipVisualSettings(),
     })
 
-    const { rerender, unmount } = render(
-      <MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />,
+    const { unmount } = render(
+      <MotionTrackingEditor clip={item} locked={false} />,
     )
-    rerender(<MotionTrackingEditor clip={item} locked={false} playheadFrame={13} />)
+    act(() => useTransportStore.getState().setPlayheadFrame(13))
     expect(useTransportStore.getState().clipVisualPreview).toMatchObject({
       owner: 'stabilization',
       transform: { x: 42 },
@@ -311,7 +313,7 @@ describe('MotionTrackingEditor', () => {
       transform: { ...item.transform, x: 42 },
       visual: defaultClipVisualSettings(),
     })
-    render(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    render(<MotionTrackingEditor clip={item} locked={false} />)
     await user.click(screen.getByRole('button', { name: 'Pick point' }))
     act(() => useMotionTrackingSelectionStore.getState().setSelection(
       item.id,
@@ -349,7 +351,7 @@ describe('MotionTrackingEditor', () => {
       })
       return () => undefined
     })
-    render(<MotionTrackingEditor clip={item} locked={false} playheadFrame={12} />)
+    render(<MotionTrackingEditor clip={item} locked={false} />)
 
     await user.click(screen.getByRole('button', { name: 'Draw box' }))
     act(() => useMotionTrackingSelectionStore.getState().setSelection(

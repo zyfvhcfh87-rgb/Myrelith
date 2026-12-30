@@ -62,6 +62,7 @@ export class PlaybackEngine {
   private lastEmitted = 0
   private rate: FrameRate = { num: 30, den: 1 }
   private playbackRate = 1
+  private loopStart: number | undefined
   private runGeneration = 0
 
   constructor(deps: PlaybackEngineDeps) {
@@ -85,6 +86,7 @@ export class PlaybackEngine {
     rate: FrameRate,
     anchorTime = this.deps.clock.currentTime,
     playbackRate = 1,
+    loopStart?: number,
   ): void {
     this.stop()
     this.anchorTime = anchorTime
@@ -92,6 +94,8 @@ export class PlaybackEngine {
     this.endFrameExclusive = endFrameExclusive
     this.rate = rate
     this.playbackRate = Number.isSafeInteger(playbackRate) ? playbackRate : 1
+    this.loopStart = playbackRate === 1 && loopStart !== undefined && Number.isSafeInteger(loopStart)
+      && loopStart >= 0 && loopStart <= fromFrame && loopStart < endFrameExclusive ? loopStart : undefined
     this.lastEmitted = fromFrame // already on screen; emit only what's new
     if (this.playbackRate === 0) return
     this.running = true
@@ -129,6 +133,17 @@ export class PlaybackEngine {
     )
     const frame = this.anchorFrame + Math.sign(this.playbackRate) * elapsedFrames
 
+    // Keep the original audio anchor across wraps. A late tick may skip
+    // several entire loops, so re-anchoring to the tick itself would drift.
+    if (this.loopStart !== undefined) {
+      const wrapped = this.loopStart + (frame - this.loopStart) % (this.endFrameExclusive - this.loopStart)
+      if (wrapped !== this.lastEmitted) {
+        this.lastEmitted = wrapped
+        this.deps.onFrame(wrapped)
+      }
+      if (this.running && this.tickId === null) this.tickId = this.deps.scheduleTick(this.tick)
+      return
+    }
     if (this.playbackRate < 0 && frame < 0) {
       this.running = false
       if (this.lastEmitted > 0) this.deps.onFrame(0)

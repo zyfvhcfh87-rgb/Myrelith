@@ -17,11 +17,16 @@
 
 .track-rename-input,
 .transition-duration,
+.transition-type,
 .transition-audio-curve,
 .transition-editor-actions button {
   min-height: 24px;
 }
 
+.multicam-controls-heading button,
+.title-inspector button,
+.inspector-action,
+.inspector-delete-text,
 .inspector-reset,
 .inspector-field input,
 .inspector-field select,
@@ -31,14 +36,14 @@
 }
 
 .media-pool .media-import:not(.media-import-quick) {
-  color: #f5f8ff;
-  background: #315fb8;
-  border-color: #5f8de0;
+  color: var(--import-action-text);
+  background: var(--import-action-bg);
+  border-color: var(--import-action-border);
 }
 
 .media-pool .media-import:not(.media-import-quick):hover {
-  background: #3768c4;
-  border-color: #79a2ea;
+  background: var(--import-action-hover-bg);
+  border-color: var(--import-action-hover-border);
 }
 
 .toolbar .placeholder-note,
@@ -46,13 +51,13 @@
 .media-still-duration-help,
 .media-empty,
 .panel-placeholder .placeholder-note {
-  color: #9bb0c8;
+  color: var(--text-muted);
 }
 
 .area-timeline .ruler-label {
-  color: #c2d0e1;
+  color: var(--ruler-text);
 }
 
 .timeline-root .track-header-count {
-  color: #a1b2c6;
+  color: var(--track-count);
 }

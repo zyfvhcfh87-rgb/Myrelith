@@ -873,8 +873,8 @@ export class TimelineAudioMixer {
           }
           byTrack.set(input.plan.trackId, trackMix)
         }
-        const clipLeft = this.clipLeft.subarray(0, sampleCount)
-        const clipRight = this.clipRight.subarray(0, sampleCount)
+        const clipLeft = this.clipLeft
+        const clipRight = this.clipRight
         const clipLocalFrameStart = docFrame - input.plan.clipTimelineStartFrame
         for (let i = 0; i < sampleCount; i++) {
           const l = input.channels[0][i]
@@ -898,7 +898,9 @@ export class TimelineAudioMixer {
           )
           this.clipChains.set(input.plan.clipId, clipChain)
         }
-        clipChain.process(clipLeft, clipRight)
+        if (!clipChain.process(clipLeft, clipRight, 0, sampleCount)) {
+          throw new Error('Mixed clip audio contains a non-finite sample')
+        }
         for (let i = 0; i < sampleCount; i++) {
           trackMix.left[i] += clipLeft[i]
           trackMix.right[i] += clipRight[i]
@@ -913,7 +915,9 @@ export class TimelineAudioMixer {
           mix.right[i] *= track.volume * track.rightGain
         }
         // The constructor creates one chain for every planned track.
-        this.trackChains.get(trackId)!.process(mix.left, mix.right)
+        if (!this.trackChains.get(trackId)!.process(mix.left, mix.right)) {
+          throw new Error('Mixed track audio contains a non-finite sample')
+        }
         if (track.parentTrackId) {
           let parentMix = byTrack.get(track.parentTrackId)
           if (!parentMix) {
@@ -943,7 +947,9 @@ export class TimelineAudioMixer {
           right[i] *= this.master.volume * this.master.rightGain
         }
       }
-      this.masterChain.process(left, right)
+      if (!this.masterChain.process(left, right)) {
+        throw new Error('Mixed master audio contains a non-finite sample')
+      }
       for (let i = 0; i < sampleCount; i++) {
         left[i] = Math.max(-1, Math.min(1, left[i]))
         right[i] = Math.max(-1, Math.min(1, right[i]))

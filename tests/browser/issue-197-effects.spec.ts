@@ -12,6 +12,7 @@ test('preserved invalid bus parameters stay visible and Reset repairs them in on
     effect.params.exposure = 'broken'; effect.params.future = 'keep'
     doc.masterVideoEffects = [effect]; store.getState().setDoc(doc)
   })
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   await page.getByText('Track and master video effects', { exact: true }).click()
   const stack = page.getByRole('list', { name: /Master video effect stack$/ })
   await expect(stack).toContainText('invalid:')
@@ -88,29 +89,35 @@ test('compound creation keeps the enclosing video bus once and explains incompat
 
 test.setTimeout(90_000)
 
-async function seedProject(page: Page) {
+async function seedProject(page: Page, incomingColor?: string) {
   await page.goto('/')
   await page.getByRole('button', { name: 'Start a new project' }).click()
   await page.getByLabel('Project name').fill('Effect workflows QA')
   await page.getByLabel('Resolution').selectOption('720')
   await page.getByRole('button', { name: 'Create project', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Commands' })).toBeVisible()
-  await page.evaluate(async () => {
+  await page.evaluate(async (incomingColor) => {
     const importerPath = '/src/app/mediaImportController.ts', mediaPath = '/src/state/mediaStore.ts'
     const documentPath = '/src/state/documentStore.ts', transportPath = '/src/state/transportStore.ts'
     const operationsPath = '/src/domain/operations.ts', effectsPath = '/src/domain/effectStack.ts'
     const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720
-    const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#4080c0'; ctx.fillRect(0, 0, 1280, 720)
-    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), 'image/png'))
+    const importPlate = async (color: string, name: string) => {
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), 'image/png'))
+      const result = await (await import(importerPath)).importMedia(new File([blob], name, { type: 'image/png' }))
+      if (result.status !== 'imported') throw new Error(JSON.stringify(result))
+      return (await import(mediaPath)).useMediaStore.getState().assets.get(result.assetId)
+    }
+    const asset = await importPlate('#4080c0', 'Color plate.png')
+    const incoming = incomingColor ? await importPlate(incomingColor, 'Incoming.png') : asset
     canvas.width = canvas.height = 0
-    const result = await (await import(importerPath)).importMedia(new File([blob], 'Color plate.png', { type: 'image/png' }))
-    if (result.status !== 'imported') throw new Error(JSON.stringify(result))
-    const asset = (await import(mediaPath)).useMediaStore.getState().assets.get(result.assetId)
     const { clipFromAssetRange } = await import(operationsPath)
     const { createColorAdjustEffect } = await import(effectsPath)
     const store = (await import(documentPath)).useDocumentStore
     const clips = ['Source', 'First', 'Second'].map((name, index) => {
-      const clip = clipFromAssetRange(asset, index * 60, 0, 60)
+      const clip = clipFromAssetRange(index === 2 ? incoming : asset, index * 60, 0, 60)
       clip.id = name; clip.name = name
       if (index === 0) {
         clip.effects = [createColorAdjustEffect('original-effect'), { id: 'unknown-effect', type: 'future.test', version: 9, enabled: false, params: { note: 'preserve' } }]
@@ -125,8 +132,8 @@ async function seedProject(page: Page) {
     store.getState().insertClips(clips)
     const transport = (await import(transportPath)).useTransportStore
     transport.getState().setSelectedClip('Source'); transport.getState().setPlayheadFrame(15)
-  })
-  await expect(page.getByRole('button', { name: 'Copy attributes', exact: true })).toBeVisible()
+  }, incomingColor)
+  await expect(page.getByRole('tab', { name: 'Video', exact: true })).toBeVisible()
 }
 
 async function select(page: Page, ids: string[], frame: number) {
@@ -161,6 +168,38 @@ function problems(page: Page) {
   return errors
 }
 
+test('seam editing paints a dip midpoint in Program and exposes registry-backed noise reduction', async ({ page }) => {
+  const errors = problems(page)
+  await seedProject(page, '#e04020')
+  await select(page, ['First'], 120)
+  const before = await snapshot(page)
+  await page.getByTestId('transition-add-First-Second').click()
+  await page.getByRole('combobox', { name: 'Transition type' }).selectOption('dip-to-white')
+  await page.getByTestId('transition-submit-First-Second').click()
+  await expect.poll(() => pixel(page)).toEqual([255, 255, 255, 255])
+  expect((await snapshot(page)).history).toBe(before.history + 1)
+  await page.getByRole('button', { name: 'Edit dip to white First to Second' }).click()
+  await page.getByRole('combobox', { name: 'Transition type' }).selectOption('wipe-left')
+  await page.getByTestId('transition-submit-First-Second').click()
+  // The leftward wipe reveals the incoming plate from the right. A cut
+  // would paint both samples the same color at this exact midpoint.
+  await expect.poll(() => page.getByTestId('preview-canvas').evaluate((element) => {
+    const source = element as HTMLCanvasElement
+    const scratch = document.createElement('canvas')
+    scratch.width = 2
+    scratch.height = 1
+    const ctx = scratch.getContext('2d')!
+    ctx.drawImage(source, 0, 0, 2, 1)
+    return [...ctx.getImageData(0, 0, 2, 1).data]
+  })).toEqual([64, 128, 192, 255, 224, 64, 32, 255])
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
+  const master = page.getByRole('region', { name: 'Master audio effects' })
+  await master.getByRole('button', { name: 'Add noise reduction' }).click()
+  await expect(master.getByRole('spinbutton', { name: 'Amount (%)' })).toHaveValue('50')
+  expect(errors).toEqual([])
+})
+
 test('copy/paste preserves animated appearance, fresh ids, unknown intent and one-step undo/redo', async ({ page }, info) => {
   const errors = problems(page)
   await seedProject(page)
@@ -168,6 +207,7 @@ test('copy/paste preserves animated appearance, fresh ids, unknown intent and on
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(80)
   const sourcePixel = await pixel(page)
+  await page.getByRole('button', { name: 'Timing & Attributes', exact: true }).click()
   await page.getByRole('button', { name: 'Copy attributes', exact: true }).click()
   await select(page, ['First', 'Second'], 75)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(180)
@@ -214,6 +254,8 @@ test('checked effects copy, keyboard dialog, narrow layout, reset and stale repl
   await page.getByLabel('Select effect 1: Color adjustment').check()
   await page.getByRole('button', { name: 'Copy selected effects' }).click()
   await select(page, ['First'], 75)
+  await page.getByRole('tab', { name: 'Video', exact: true }).click()
+  await page.getByRole('button', { name: 'Timing & Attributes', exact: true }).click()
   const paste = page.getByRole('button', { name: 'Paste attributes…', exact: true })
   await paste.focus(); await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Paste attributes' })
@@ -285,6 +327,7 @@ test('local presets capture static rendered values, persist across reload, renam
   await expect(dialog).toContainText('unavailable; preserved and bypassed')
   await page.keyboard.press('Escape')
   await select(page, ['First', 'Second'], 75)
+  await expect(dialog).not.toBeAttached()
   const before = await snapshot(page)
   await page.getByRole('button', { name: 'Browse effects…', exact: true }).click()
   dialog = page.getByRole('dialog', { name: 'Effect browser' })
@@ -354,7 +397,8 @@ test('new effect controls coexist with an installed trusted plugin, local preset
   test.setTimeout(150_000)
   const errors = problems(page)
   await seedProject(page)
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Plugins', exact: true }).click()
   const manager = page.getByRole('dialog', { name: 'Manage plugins' })
   await manager.getByLabel('Choose a plugin package').setInputFiles('samples/plugins/audited-invert-v1/audited-invert-v1.myrelith-plugin')
   const review = page.getByRole('dialog', { name: 'Review Audited Invert' })
@@ -574,6 +618,7 @@ test('video bus controls apply once, reject clip-only effects, reuse presets and
   const errors = problems(page)
   await seedProject(page); await select(page, ['First'], 75)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(180)
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   const bus = page.locator('.video-bus-inspector')
   await bus.locator('summary').click()
   const firstTrack = (await snapshot(page)).project.sequences[0].tracks[0].id
@@ -612,14 +657,16 @@ test('video bus controls apply once, reject clip-only effects, reuse presets and
   const width = await bus.evaluate((element) => ({ content: element.scrollWidth, visible: element.clientWidth }))
   expect(width.content).toBeLessThanOrEqual(width.visible + 1)
   await page.screenshot({ path: '/private/tmp/issue197-video-buses-720.png' })
-  const portable = await page.evaluate(async () => {
+  const { portable, format, schema } = await page.evaluate(async () => {
     const d = '/src/state/documentStore.ts', m = '/src/state/mediaStore.ts', f = '/src/domain/projectFile.ts'
     const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile } = await import(f)
     const media = (await import(m)).useMediaStore.getState()
-    const parsed = parseProjectFile(serializeProjectFile(createProjectFileSnapshot((await import(d)).useDocumentStore.getState().project, media.descriptors.values(), media.collections)))
-    return parsed.sequences[0]
+    const serialized = serializeProjectFile(createProjectFileSnapshot((await import(d)).useDocumentStore.getState().project, media.descriptors.values(), media.collections))
+    const wire = JSON.parse(serialized)
+    return { portable: parseProjectFile(serialized).sequences[0], format: wire.formatVersion, schema: wire.sequences[0].schemaVersion }
   })
-  expect(portable.schemaVersion).toBe(21)
+  expect(format).toBe(8)
+  expect(schema).toBe(25)
   expect(portable.masterVideoEffects).toEqual(sequence.masterVideoEffects)
   expect(portable.tracks[0].videoEffects).toEqual(sequence.tracks[0].videoEffects)
   await page.waitForTimeout(800)

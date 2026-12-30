@@ -1,3 +1,4 @@
+import { createAdjustmentItem } from '../domain/adjustmentItems'
 import { expandedTitleProject, legacyTitleProject } from '../test/titleOwnerFixtures'
 import { readTitleDefinition } from '../domain/titleElements'
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
@@ -13,6 +14,7 @@ import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
 import { describe, expect, test, vi } from 'vitest'
 import type { Clip, EffectDescriptor, TimelineDoc, Track } from '../domain/schema'
 import {
+  fullResolutionPresentationProfile,
   resolvePresentationProfile,
   type PresentationProfile,
 } from '../domain/presentationProfile'
@@ -371,6 +373,67 @@ function deferred<T>() {
 /* ------------------------------------------------------------------ */
 /* Tests                                                                */
 /* ------------------------------------------------------------------ */
+
+test('a failed solid dip also reports a typed preview failure with no visible media', async () => {
+  const doc = makeDoc([makeTrack('video', 'video', [makeClip('a', 0, 3), makeClip('b', 3, 3)], {
+    transitions: [{ id: 'dip', type: 'dip-to-white', fromClipId: 'a', toClipId: 'b', durationFrames: 3,
+      audio: { enabled: false, curve: 'linear' } }],
+  })])
+  const source = makeSource()
+  const cause = new Error('allocation failed')
+  await expect(compositeFrame(doc, 3, makeCtx().ctx, source.source, { get: () => { throw cause } }))
+    .rejects.toMatchObject({ name: 'TransitionCompositionError', cause })
+  expect(source.requests).toEqual([])
+})
+
+test('strict export rejects a solid dip when the group canvas context is lost without throwing', async () => {
+  const doc = makeDoc([makeTrack('video', 'video', [makeClip('a', 0, 3), makeClip('b', 3, 3)], {
+    transitions: [{ id: 'dip', type: 'dip-to-white', fromClipId: 'a', toClipId: 'b', durationFrames: 3,
+      audio: { enabled: false, curve: 'linear' } }],
+  })])
+  const source = makeSource()
+  const surfaces = makeTransitionSurfaceProvider()
+  surfaces.group.ctx.isContextLost = () => true
+  await expect(
+    compositeFrame(
+      doc,
+      3,
+      makeCtx().ctx,
+      source.source,
+      surfaces.provider,
+      fullResolutionPresentationProfile(doc, 'export'),
+    ),
+  ).rejects.toMatchObject({ name: 'TransitionCompositionError' })
+  expect(source.requests).toEqual([])
+})
+
+describe('strict adjustment composition', () => {
+  test.each(['acquire', 'copy', 'process', 'publish'])('rejects failed adjustment %s and restores borrowed surfaces', async (step) => {
+    const adjustment = createAdjustmentItem(0, 1)
+    const effect = createColorAdjustEffect('exposure')
+    effect.params.exposure = 1
+    adjustment.effects = [effect]
+    const doc = makeDoc([makeTrack('video', 'video', [], { adjustments: [adjustment] })])
+    doc.width = doc.height = 2
+    const destination = makeCtx()
+    Object.assign(destination.ctx, { canvas: fakeBitmap(2, 2) })
+    const surfaces = makeTransitionSurfaceProvider({ supportsPixels: true })
+    const cause = new Error(step + ' failed')
+    const fail = () => { throw cause }
+    if (step === 'acquire') surfaces.provider.get = fail
+    if (step === 'copy') surfaces.leg.ctx.drawImage = fail
+    if (step === 'process') surfaces.leg.ctx.putImageData = fail
+    if (step === 'publish') destination.ctx.drawImage = fail
+    await expect(compositeFrame(doc, 0, destination.ctx, makeSource().source, surfaces.provider,
+      fullResolutionPresentationProfile(doc, 'export'))).rejects.toMatchObject({
+      name: 'VideoEffectStageExecutionError', cause,
+    })
+    expect(destination.depth()).toBe(0)
+    expect(surfaces.leg.depth()).toBe(0)
+    if (step !== 'acquire') expect(surfaces.leg.ops('clearRect')).toHaveLength(2)
+    if (step === 'publish') expect(surfaces.leg.ops('putImageData')).toHaveLength(1)
+  })
+})
 
 describe('frame work admission before resources', () => {
   test('a 4K mask plus retained lens fails before any provider, source, canvas or readback operation', async () => {

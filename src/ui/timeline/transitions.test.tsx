@@ -257,11 +257,37 @@ afterEach(() => {
 })
 
 describe('timeline crossfade controls', () => {
+  test('adds a wipe and edits just its type with a single undoable commit per Apply', () => {
+    render(<Timeline />)
+    const type = () => screen.getByRole('combobox', { name: 'Transition type' })
+    fireEvent.click(screen.getByTestId('transition-add-A-B'))
+    expect(type()).toHaveValue('crossfade')
+    expect(type().querySelectorAll('option')).toHaveLength(7)
+    fireEvent.change(type(), { target: { value: 'wipe-right' } })
+    fireEvent.change(screen.getByLabelText('Audio crossfade curve'), { target: { value: 'linear' } })
+    expect(documentState().past).toHaveLength(0)
+    fireEvent.click(screen.getByTestId('transition-submit-A-B'))
+    const wipe = track('V1').transitions[0]
+    expect(wipe).toMatchObject({ type: 'wipe-right', audio: { enabled: true, curve: 'linear' } })
+    fireEvent.click(screen.getByTestId(`transition-toggle-${wipe.id}`))
+    fireEvent.change(type(), { target: { value: 'slide-left' } })
+    expect(track('V1').transitions[0]).toBe(wipe)
+    fireEvent.click(screen.getByTestId('transition-submit-A-B'))
+    expect(track('V1').transitions[0]).toEqual({ ...wipe, type: 'slide-left' })
+    expect(documentState().past).toHaveLength(2)
+    act(() => documentState().undo())
+    expect(type()).toHaveValue('wipe-right')
+    expect(track('V1').transitions[0]).toBe(wipe)
+    act(() => documentState().redo())
+    expect(type()).toHaveValue('slide-left')
+    expect(screen.getByLabelText('Audio crossfade curve')).toHaveValue('linear')
+  })
+
   test('renders only eligible video seams and disables controls on a locked track', () => {
     render(<Timeline />)
 
     expect(screen.getByTestId('transition-seam-A-B')).toBeInTheDocument()
-    expect(screen.getByLabelText('Add crossfade A to B')).toBeEnabled()
+    expect(screen.getByLabelText('Add transition A to B')).toBeEnabled()
     expect(screen.queryByTestId('transition-duration-A-B')).not.toBeInTheDocument()
     expect(screen.queryByTestId('transition-seam-B-gap')).not.toBeInTheDocument()
     expect(screen.queryByTestId('transition-seam-gap-title')).not.toBeInTheDocument()
@@ -272,7 +298,7 @@ describe('timeline crossfade controls', () => {
     fireEvent.pointerDown(screen.getByTestId('track-A1'), { pointerId: 1 })
     expect(screen.queryByTestId('transition-duration-A-B')).not.toBeInTheDocument()
 
-    const lockedAdd = screen.getByLabelText('Add crossfade X to Y')
+    const lockedAdd = screen.getByLabelText('Add transition X to Y')
     expect(lockedAdd).toBeDisabled()
     fireEvent.click(lockedAdd)
     expect(track('V2').transitions).toEqual([])

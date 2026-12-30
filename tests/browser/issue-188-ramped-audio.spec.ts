@@ -444,7 +444,23 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
         tracks: doc.tracks.filter((item: { id: string }) =>
           item.id === 'V1' || item.id === trackId),
       })
-      const combined = await exportAndDecode(doc)
+      // Check the exact PCM schedule at the real encoder boundary. Some native
+      // AAC encoders emit additional complete packets when flushed.
+      const encode = AudioEncoder.prototype.encode
+      let submittedSamples = 0
+      let combined
+      try {
+        AudioEncoder.prototype.encode = function (data) {
+          if (Math.round(data.timestamp * sampleRate / 1_000_000) !== submittedSamples) {
+            throw new Error('Non-contiguous encoder input')
+          }
+          submittedSamples += data.numberOfFrames
+          encode.call(this, data)
+        }
+        combined = await exportAndDecode(doc)
+      } finally {
+        AudioEncoder.prototype.encode = encode
+      }
       const slowExport = await exportAndDecode(isolatedDoc('A1'))
       const fastExport = await exportAndDecode(isolatedDoc('A2'))
       const rampExport = await exportAndDecode(isolatedDoc('A3'))
@@ -493,6 +509,8 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
         duration: combined.duration,
         videoDuration: combined.videoDuration,
         audioDuration: combined.audioDuration,
+        submittedSamples,
+        sampleRate,
         decodedThroughSample: combined.decodedThroughSample,
         combinedRms: rms(combined.pcm),
         slowSpeech: speechMetrics(slowExport.pcm),
@@ -535,9 +553,12 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
     audibleAfter: true,
   })
   expect(result.exportBytes).toBeGreaterThan(1_000)
-  expect(result.duration).toBeCloseTo(result.expectedDuration, 3)
   expect(result.videoDuration).toBeCloseTo(result.expectedDuration, 3)
-  expect(result.audioDuration).toBeCloseTo(result.expectedDuration, 3)
+  expect(result.submittedSamples).toBe(result.expectedSamples)
+  // Native AAC flush packets must not extend the MP4 timeline.
+  for (const duration of [result.audioDuration, result.videoDuration, result.duration]) {
+    expect(Math.round(duration * result.sampleRate)).toBe(result.expectedSamples)
+  }
   expect(result.decodedThroughSample).toBe(result.expectedSamples)
   expect(result.combinedRms).toBeGreaterThan(0.01)
   for (const speech of [result.slowSpeech, result.fastSpeech]) {

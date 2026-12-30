@@ -13,9 +13,11 @@ import {
 } from 'react'
 import './launcher.css'
 import './styles/plugin-safe-mode.css'
+import ConfirmDialogHost from '../ui/ConfirmDialogHost'
 import ProjectLaunch from '../ui/ProjectLaunch'
 import LazyLoadBoundary from '../ui/LazyLoadBoundary'
 import { useProjectSessionStore } from '../state/projectSessionStore'
+import { resetConfirmDialogs } from './confirmDialogController'
 import { initPreferencesPersistence } from './preferencesController'
 import { loadEditorShell } from './editorModuleLoader'
 import type { EditorShellProps } from './EditorShell'
@@ -98,6 +100,8 @@ export default function App() {
   const editorActive = useProjectSessionStore(
     (state) => state.screen === 'editor',
   )
+  // Never carry an unanswered destructive action across the launcher boundary.
+  useEffect(() => resetConfirmDialogs, [editorActive])
   const closing = useProjectSessionStore((state) => state.phase === 'closing')
   const content = editorActive
     ? <EditorSurface closing={closing} />
@@ -106,6 +110,7 @@ export default function App() {
     <Suspense fallback={<PluginStartupLoadingState />}>
       <LazyPluginAppRoot showStartupCard={!editorActive}>
         {content}
+        <ConfirmDialogHost />
       </LazyPluginAppRoot>
     </Suspense>
   )

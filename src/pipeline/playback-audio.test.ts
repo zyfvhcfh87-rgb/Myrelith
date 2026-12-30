@@ -36,6 +36,7 @@ import {
   createEqualPowerPlaybackCurve,
   createWebAudioPlaybackOutput,
   PLAYBACK_EQUAL_POWER_CURVE_POINTS,
+  projectRatePlaybackCursor,
   startTimelineAudioPlayback,
   type PlaybackAssetResolver,
   type PlaybackAudioBuffer,
@@ -634,6 +635,35 @@ describe('startTimelineAudioPlayback scheduling', () => {
     await session.stop()
   })
 
+  test('stretched playback preserves leading and interior packet gaps spanning several source blocks', async () => {
+    const clip = makeClip('gap', 0, 10)
+    clip.sourceRange = { startFrame: 0, durationFrames: 20 }
+    clip.sourceTimeMap = {
+      sourceStartTicks: 0, sourceDurationTicks: 20_000_000, rate: { numerator: 2, denominator: 1 },
+    }
+    const doc = makeDoc([makeTrack('A1', 'audio', [clip])], 10)
+    const source = new Float32Array(96_000)
+    source.fill(0.25, 9_600, 19_200)
+    source.fill(-0.5, 33_600)
+    const play = async (intervals: number[][]) => {
+      const h = makePlaybackHarness()
+      h.media.enqueue(clip.assetId, makeCursor(intervals.map(([start, end]) => ({
+        buffer: makePlanarAudioBuffer([source.slice(start, end)], 48_000),
+        timestamp: start / 48_000, duration: (end - start) / 48_000,
+      }))).cursor)
+      const session = await startTimelineAudioPlayback(h.context, doc, 0, h.resolveAsset, {}, h.deps)
+      try {
+        expect(h.output.scheduled).toHaveLength(1)
+        return h.output.scheduled[0].buffer.getChannelData(0)
+      } finally { await session.stop() }
+    }
+    const continuous = await play([[0, 96_000]])
+    const gapped = await play([[9_600, 19_200], [33_600, 96_000]])
+    expect(gapped.some((sample) => sample > 0)).toBe(true)
+    expect(gapped.some((sample) => sample < 0)).toBe(true)
+    expect(gapped.every((sample, i) => sample === continuous[i])).toBe(true)
+  })
+
   test('schedules one exact ramp buffer and silences only the held freeze span', async () => {
     const clip = makeRampedClip()
     const doc = makeDoc([makeTrack('A1', 'audio', [clip])], 10)
@@ -868,8 +898,7 @@ describe('startTimelineAudioPlayback scheduling', () => {
 
     expect(h.output.scheduled).toHaveLength(2)
     for (const [index, event] of h.output.scheduled.entries()) {
-      // Reference: the former per-sample fold of the lower frame, which only
-      // interpolates toward a contiguous next buffer at the tail.
+      // Fold the two neighbours before interpolating, including the seam.
       const expectedLeft = new Float32Array(2_400)
       const expectedRight = new Float32Array(2_400)
       for (let sample = 0; sample < 2_400; sample++) {
@@ -880,9 +909,11 @@ describe('startTimelineAudioPlayback scheduling', () => {
         const lower = Math.min(2_204, Math.floor(position))
         const fraction = Math.max(0, Math.min(1, position - lower))
         const first = foldDecodedFrameToStereo(planes[index]!, lower)
-        const second = index === 0 && lower === 2_204 && fraction > 1e-10
-          ? foldDecodedFrameToStereo(planes[1]!, 0)
-          : first
+        const second = lower < 2_204
+          ? foldDecodedFrameToStereo(planes[index]!, lower + 1)
+          : index === 0 && fraction > 1e-10
+            ? foldDecodedFrameToStereo(planes[1]!, 0)
+            : first
         expectedLeft[sample] = first[0] + (second[0] - first[0]) * fraction
         expectedRight[sample] = first[1] + (second[1] - first[1]) * fraction
       }
@@ -892,6 +923,52 @@ describe('startTimelineAudioPlayback scheduling', () => {
         .toEqual(Array.from(expectedRight))
     }
     await session.stop()
+  })
+
+  test('same-rate PCM passes through by identity, and gaps interpolate toward silence only', async () => {
+    const { context } = makePlaybackHarness()
+    const first = makePlanarAudioBuffer([Float32Array.of(1, 1)], 24_000)
+    const second = makePlanarAudioBuffer([Float32Array.of(-1, -1)], 48_000)
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      { buffer: first, timestamp: 0, duration: first.duration },
+      { buffer: second, timestamp: 1, duration: second.duration },
+    ]).cursor, 48_000)
+    expect((await cursor.next()).value?.buffer.getChannelData(0)).toEqual(Float32Array.of(1, 1, 1, 0.5))
+    expect((await cursor.next()).value?.buffer).toBe(second)
+    await cursor.close()
+  })
+
+  test('keeps the output watermark through 32 to 48 kHz changes and trims overlapping native-rate packets', async () => {
+    const { context } = makePlaybackHarness()
+    const packet = (rate: number, start: number, data: number[]) => ({
+      buffer: makePlanarAudioBuffer([Float32Array.from(data)], rate), timestamp: start / 48_000, duration: data.length / rate,
+    })
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      packet(32_000, 0, [1, 1, 1, 1]),
+      packet(48_000, 2, [-1, -1]),
+      packet(48_000, 4, [-1, -1, 2, 3]),
+      packet(32_000, 5, [-1, -1, 4, 5]),
+    ]).cursor, 48_000)
+    try {
+      const result = []
+      for (let step = await cursor.next(); !step.done; step = await cursor.next()) {
+        result.push([Math.round(step.value.timestamp * 48_000), step.value.buffer.length, step.value.buffer.getChannelData(0)[0]])
+      }
+      expect(result).toEqual([[0, 6, 1], [6, 2, 2], [8, 3, 4]])
+    } finally { await cursor.close() }
+  })
+
+  test('interpolates a fractional same-rate timestamp onto the project grid', async () => {
+    const { context } = makePlaybackHarness()
+    const buffer = makePlanarAudioBuffer([Float32Array.of(0, 1, 0)], 48_000)
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      { buffer, timestamp: 0.5 / 48_000, duration: buffer.duration },
+    ]).cursor, 48_000)
+    try {
+      const step = await cursor.next()
+      expect(step.value?.timestamp).toBe(1 / 48_000)
+      expect(step.value?.buffer.getChannelData(0)).toEqual(Float32Array.of(0.5, 0.5, 0))
+    } finally { await cursor.close() }
   })
 
   test('keeps the project-rate resample cursor from walking backward', async () => {
@@ -2506,5 +2583,48 @@ describe('createWebAudioPlaybackOutput ownership', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('continuous Program loop scheduling', () => {
+  test('short loops reuse decoded data and schedule past Out without an audible start lead', async () => {
+    const doc = makeDoc([makeTrack('A1', 'audio', [makeClip('sound', 0, 30)])])
+    const h = makePlaybackHarness({ lookaheadSeconds: 0.5 })
+    const { cursor } = makeCursor([decodedBuffer('sound', 0, 3)])
+    h.media.enqueue('asset-sound', cursor)
+    const session = await startTimelineAudioPlayback(h.context, doc, 3, h.resolveAsset,
+      { loopStartFrame: 2, endFrameExclusive: 4 }, h.deps)
+    expect(h.output.scheduled).toHaveLength(3)
+    for (const [index, time] of [0, 0.1, 0.3].entries()) {
+      const event = h.output.scheduled[index]
+      expect(event.when).toBeCloseTo(session.anchorTime + time)
+      expect(event.timelineStartTime).toBeCloseTo(index ? 0.2 : 0.3)
+      expect(event.duration).toBeCloseTo(index ? 0.2 : 0.1)
+    }
+    h.output.setTime(session.anchorTime + 40.1)
+    h.timers.runNext()
+    await vi.waitFor(() => expect(h.timers.pendingCount()).toBe(1))
+    expect(h.output.scheduled.length).toBeLessThan(8)
+    expect(h.media.requests).toHaveLength(1)
+    await session.stop()
+    expect(cursor.close).toHaveBeenCalledOnce()
+    expect(h.timers.pendingCount()).toBe(0)
+  })
+
+  test('long loops release the previous cursor and include earlier clips on the next pass', async () => {
+    const doc = makeDoc([makeTrack('A1', 'audio', [makeClip('first', 0, 5), makeClip('last', 10, 15)])])
+    const h = makePlaybackHarness({ lookaheadSeconds: 0.5 })
+    const tail = makeCursor([decodedBuffer('tail', 0, 1.5)]).cursor
+    const head = makeCursor([decodedBuffer('head', 0, 0.5)]).cursor
+    h.media.enqueue('asset-last', tail)
+    h.media.enqueue('asset-first', head)
+    const session = await startTimelineAudioPlayback(h.context, doc, 18, h.resolveAsset,
+      { loopStartFrame: 1, endFrameExclusive: 20 }, h.deps)
+    expect(tail.close).toHaveBeenCalledOnce()
+    expect(h.output.scheduled.map(event => event.clipId)).toEqual(['last', 'first'])
+    expect(h.output.scheduled[1].when).toBeCloseTo(session.anchorTime + 0.2)
+    expect(h.output.scheduled[1].timelineStartTime).toBeCloseTo(0.1)
+    await session.stop()
+    expect(head.close).toHaveBeenCalledOnce()
   })
 })

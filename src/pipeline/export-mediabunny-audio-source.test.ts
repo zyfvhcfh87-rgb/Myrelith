@@ -21,6 +21,8 @@ import {
   resolvedAsset,
 } from './export-mediabunny.test-harness'
 
+import { projectRatePlaybackCursor } from './playback-audio'
+
 const {
   MediaAssetRuntimeError,
   createMediabunnyExportAudioSource,
@@ -303,6 +305,60 @@ describe('multichannel preview/export fold-down parity', () => {
 })
 
 describe('createMediabunnyExportAudioSource resampled multichannel reads', () => {
+  test.each([
+    ...[32_000, 44_100, 88_200].map((rate) => ({ rate, start: 0, timestamps: [0, 31 / rate, 93 / rate], sizes: [31, 62, 54] })),
+    { rate: 44_100, start: 1_536_480, timestamps: [32.01, 32.02], sizes: [441, 441] },
+  ])('playback PCM matches export across $rate Hz decoder chunks at sample $start', async ({ rate, start, timestamps, sizes }) => {
+    const chunks = sizes.map((length, index) => {
+      const timestamp = timestamps[index]
+      const planes = Array.from({ length: 6 }, (_, channel) =>
+        Float32Array.from({ length }, (_, frame) => Math.sin(frame + index * 6 + channel)))
+      return { timestamp, planes }
+    })
+    mb.audioTracks.push(audioTrack(true, 6))
+    mb.audioSinkSampleSequences.push(chunks.map(({ planes, timestamp }) => decodedAudioSample(planes, rate, timestamp)))
+    const source = createMediabunnyExportAudioSource(async () => resolvedAsset(new Blob(['audio'])))
+    const count = Math.ceil(sizes.reduce((a, b) => a + b) * 48_000 / rate)
+    const reader = await source.openClip({
+      clipId: 'parity', assetId: 'audio', startSample: start, endSample: start + count, sampleRate: 48_000, channelCount: 2,
+    })
+    const buffer = (planes: Float32Array[], sampleRate: number) => ({
+      length: planes[0].length, duration: planes[0].length / sampleRate, sampleRate,
+      numberOfChannels: planes.length, getChannelData: (channel: number) => planes[channel],
+    } as AudioBuffer)
+    const decoded = chunks.map(({ planes, timestamp }) => ({
+      timestamp, buffer: buffer(planes, rate), duration: planes[0].length / rate,
+    }))
+    const cursor = projectRatePlaybackCursor({
+      createBuffer: (channels: number, length: number, sampleRate: number) =>
+        buffer(Array.from({ length: channels }, () => new Float32Array(length)), sampleRate),
+    } as AudioContext, {
+      next: async () => {
+        const value = decoded.shift()
+        return value ? { done: false, value } : { done: true, value: undefined }
+      },
+      close: async () => {},
+    }, 48_000)
+    try {
+      const expected = await reader.read(count)
+      let offset = 0
+      for (let step = await cursor.next(); !step.done; step = await cursor.next()) {
+        expect(step.value.timestamp).toBeCloseTo((start + offset) / 48_000, 14)
+        if (start && offset) expect(Math.round(step.value.timestamp * 48_000)).toBe(1_536_960)
+        const end = offset + step.value.buffer.length
+        for (const channel of [0, 1]) {
+          expect(step.value.buffer.getChannelData(channel)).toEqual(expected[channel].slice(offset, end))
+        }
+        offset = end
+      }
+      expect(offset).toBe(count)
+    } finally {
+      await cursor.close()
+      await reader.close()
+      await source.close()
+    }
+  })
+
   test('match the per-sample fold and interpolation reference bit for bit', async () => {
     const sourceRate = 44_100
     const frames = 64

@@ -51,7 +51,6 @@ export interface SourcePreviewBridge {
   openAsset(
     assetId: AssetId,
     blob: Blob,
-    rate: TimelineDoc['frameRate'],
     budget: ReturnType<typeof mediaAssetDecoderBudget>,
     runtimeToken: object,
   ): Promise<void>
@@ -246,7 +245,6 @@ async function loadVisualSource(
       await bridge.openAsset(
         asset.id,
         blob,
-        session.source.rate,
         mediaAssetDecoderBudget(asset, blob.size),
         guard,
       )

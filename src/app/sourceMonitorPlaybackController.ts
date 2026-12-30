@@ -380,7 +380,11 @@ function startSourceClock(): void {
   state.tasks.track(admissionTask)
 }
 
-registerSourcePlaybackStop(stopSourceClock, drainSourcePlayback)
+registerSourcePlaybackStop(
+  stopSourceClock,
+  drainSourcePlayback,
+  () => state.tasks.hasWork(),
+)
 
 /**
  * Swap the injected tick scheduler (tests). Must run before the first

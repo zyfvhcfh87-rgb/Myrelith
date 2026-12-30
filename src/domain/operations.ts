@@ -98,3 +98,4 @@ export {
   setAudioEffectEnabled,
   updateAudioEffectParams,
 } from './operations/audioEffects'
+export { copyClips, pasteClips, duplicateClips, deleteClips, deleteClipsDisabledReason, type ClipClipboard } from './operations/clipClipboard'

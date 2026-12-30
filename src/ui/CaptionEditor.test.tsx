@@ -1,3 +1,4 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,7 +27,19 @@ describe('CaptionEditor', () => {
   beforeEach(() => {
     useDocumentStore.getState().setDoc(seededDoc())
     useTransportStore.setState({ playheadFrame: 0, isPlaying: false })
-    vi.stubGlobal('confirm', vi.fn(() => true))
+  })
+
+  it('keeps the editor open while confirming track deletion', async () => {
+    const onClose = vi.fn()
+    render(<><CaptionEditor onClose={onClose} /><ConfirmDialogHost /></>)
+    const remove = screen.getByRole('button', { name: 'Delete track' })
+    fireEvent.click(remove)
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(useDocumentStore.getState().doc.captionTracks).toHaveLength(1)
+    fireEvent.click(remove)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete caption track' })) })
+    expect(useDocumentStore.getState().doc.captionTracks ?? []).toHaveLength(0)
   })
 
   it('exposes a labelled modal and keyboard cue navigation that seeks', () => {

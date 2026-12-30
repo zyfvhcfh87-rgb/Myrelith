@@ -469,8 +469,12 @@ export default function ExportProfilePicker({
             <span>Destination</span>
             <select
               aria-label="Export destination"
-              aria-describedby="export-file-destination-help"
-              title="Download to memory or stream to a user-selected file"
+              aria-describedby={fileDestinationAvailability.available
+                ? 'export-file-destination-help'
+                : 'export-file-destination-help export-download-help'}
+              title={fileDestinationAvailability.available
+                ? 'Download or stream to a chosen file'
+                : 'Download the completed export'}
               value={profile.destination}
               disabled={disabled}
               onChange={(event) => onChangeProfile(updateExportProfile(profile, {

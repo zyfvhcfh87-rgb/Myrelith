@@ -1,4 +1,4 @@
-/** Exact visual/audio crossfade authoring at one timeline cut. */
+/** Visual transition and linked audio authoring at one timeline cut. */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type {
@@ -6,6 +6,7 @@ import type {
   TrackId,
   Transition,
   TransitionAudioCurve,
+  TransitionType,
 } from '../../domain/schema'
 import {
   createSourceBoundsCatalog,
@@ -14,6 +15,7 @@ import {
   type CrossfadePlanResolution,
 } from '../../domain/crossfadePlan'
 import type { CrossfadeSettings } from '../../domain/operations'
+import { TRANSITION_LABELS, isTransitionType, transitionName } from '../../state/editorUi'
 import { useDocumentStore } from '../../state/documentStore'
 import { useMediaStore } from '../../state/mediaStore'
 import { useTransportStore } from '../../state/transportStore'
@@ -25,6 +27,10 @@ import {
 } from '../editorContextMenuController'
 
 const DEFAULT_CROSSFADE_FRAMES = 15
+const TRANSITION_BADGE: Record<TransitionType, string> = {
+  crossfade: 'CF', 'dip-to-black': 'DB', 'dip-to-white': 'DW',
+  'wipe-left': 'W←', 'wipe-right': 'W→', 'slide-left': 'S←', 'slide-right': 'S→',
+}
 
 interface TransitionSeamProps {
   trackId: TrackId
@@ -70,12 +76,13 @@ function resolutionMaximum(
 
 function unavailableVideoText(
   resolution: Extract<CrossfadePlanResolution, { status: 'unavailable' }>,
+  name: string,
 ): string {
   if (
     resolution.reason === 'duration-exceeds-video-capacity'
     && resolution.maximumDurationFrames !== null
   ) {
-    return `Visual crossfade unavailable at this duration; maximum is ${resolution.maximumDurationFrames} frames.`
+    return `Visual ${name} unavailable at this duration; maximum is ${resolution.maximumDurationFrames} frames.`
   }
   const detail = {
     'source-catalog-missing': 'source information is missing',
@@ -84,21 +91,23 @@ function unavailableVideoText(
     'source-boundary-unsafe': 'an endpoint has unsafe source timing',
     'duration-exceeds-video-capacity': 'the source handles are too short',
   }[resolution.reason]
-  return `Visual crossfade unavailable: ${detail}.`
+  return `Visual ${name} unavailable: ${detail}.`
 }
 
 function invalidVideoText(
   resolution: Extract<CrossfadePlanResolution, { status: 'invalid' }>,
+  name: string,
 ): string {
   const detail = {
     'track-not-found': 'the video track no longer exists',
     'transition-not-found': 'the transition no longer exists',
     'ambiguous-transition-id': 'the transition identity is ambiguous',
     'not-video-track': 'this is not a video track',
+    'invalid-transition-type': 'the transition type is unknown',
     'invalid-duration': 'the duration is invalid',
     'endpoint-missing-or-ambiguous': 'an endpoint is missing or ambiguous',
     'endpoints-not-ordered-adjacent': 'the clips are no longer adjacent',
-    'text-endpoint': 'text clips cannot be crossfaded here',
+    'text-endpoint': 'text clips cannot use transitions here',
     'invalid-source-range': 'an endpoint has an invalid source range',
     'invalid-timeline-range': 'an endpoint has an invalid timeline range',
     'clips-do-not-touch': 'the clips no longer touch',
@@ -106,7 +115,7 @@ function invalidVideoText(
     'overlapping-transition': 'the window overlaps a neighboring transition',
     'seam-already-has-transition': 'this seam already has a transition',
   }[resolution.reason]
-  return `Visual crossfade unavailable: ${detail}.`
+  return `Visual ${name} unavailable: ${detail}.`
 }
 
 function unavailableAudioText(
@@ -114,6 +123,7 @@ function unavailableAudioText(
     Extract<CrossfadePlanResolution, { status: 'available' }>['plan']['audio'],
     { status: 'unavailable' }
   >['reason'],
+  name: string,
 ): string {
   const detail = {
     'linked-audio-partner-missing': 'each video clip needs one linked audio partner',
@@ -128,25 +138,26 @@ function unavailableAudioText(
     'retimed-audio-unsupported': 'a linked audio partner uses a speed ramp, freeze, or unsupported 1x origin',
     'duration-exceeds-audio-capacity': 'the linked audio handles are too short',
   }[reason]
-  return `Linked audio unavailable: ${detail}. The visual crossfade remains available.`
+  return `Linked audio unavailable: ${detail}. The visual ${name} remains available.`
 }
 
 function availabilityText(
   resolution: CrossfadePlanResolution | null,
   timelineMaximum: number,
+  name: string,
 ): string {
   if (!resolution) {
     return `Enter a whole number from 1 to ${timelineMaximum} frames to check availability.`
   }
-  if (resolution.status === 'invalid') return invalidVideoText(resolution)
-  if (resolution.status === 'unavailable') return unavailableVideoText(resolution)
-  const visual = `Visual crossfade available up to ${resolution.plan.maximumDurationFrames} frames.`
+  if (resolution.status === 'invalid') return invalidVideoText(resolution, name)
+  if (resolution.status === 'unavailable') return unavailableVideoText(resolution, name)
+  const visual = `Visual ${name} available up to ${resolution.plan.maximumDurationFrames} frames.`
   const audio = resolution.plan.audio
   if (audio.status === 'disabled') {
     return `${visual} Linked audio crossfade is off.`
   }
   if (audio.status === 'unavailable') {
-    return `${visual} ${unavailableAudioText(audio.reason)}`
+    return `${visual} ${unavailableAudioText(audio.reason, name)}`
   }
   return `${visual} Linked audio available up to ${audio.maximumDurationFrames} frames.`
 }
@@ -183,6 +194,8 @@ function TransitionEditor({
     () => createSourceBoundsCatalog(descriptors.values()),
     [descriptors],
   )
+  const committedType = isTransitionType(transition?.type) ? transition.type : 'crossfade'
+  const [type, setType] = useState<TransitionType>(committedType)
   const committedDuration = transition?.durationFrames
     ?? Math.min(DEFAULT_CROSSFADE_FRAMES, timelineMaximum)
   const committedAudioEnabled = transition?.audio.enabled ?? true
@@ -206,6 +219,7 @@ function TransitionEditor({
   const draftSettings: CrossfadeSettings | null = draftDuration === null
     ? null
     : {
+        type,
         durationFrames: draftDuration,
         audio: { enabled: audioEnabled, curve },
       }
@@ -219,6 +233,7 @@ function TransitionEditor({
           draftSettings.durationFrames,
           catalog,
           draftSettings.audio,
+          type,
         )
       : evaluateCrossfadeDraft(
           doc,
@@ -228,24 +243,26 @@ function TransitionEditor({
           draftSettings.durationFrames,
           catalog,
           draftSettings.audio,
+          type,
         )
   const maximum = resolutionMaximum(resolution, timelineMaximum)
   const available = resolution?.status === 'available'
-  const liveExplanation = availabilityText(resolution, timelineMaximum)
+  const liveExplanation = availabilityText(resolution, timelineMaximum, transitionName(type))
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => inputRef.current?.select())
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  // Duration/audio undo/redo keeps the same id, so the open editor stays
+  // Settings undo/redo keeps the same id, so the open editor stays
   // open and resynchronizes with the committed settings.
   useEffect(() => {
+    setType(committedType)
     setDraft(String(committedDuration))
     setAudioEnabled(committedAudioEnabled)
     setCurve(committedCurve)
     setError(null)
-  }, [committedAudioEnabled, committedCurve, committedDuration])
+  }, [committedAudioEnabled, committedCurve, committedDuration, committedType])
 
   const submitSettings = (): void => {
     if (!draftSettings || draftSettings.durationFrames > maximum) {
@@ -253,20 +270,20 @@ function TransitionEditor({
       return
     }
     if (!available) {
-      setError('This crossfade is not currently available. Check the explanation above.')
+      setError('This transition is not currently available. Check the explanation above.')
       return
     }
     const store = useDocumentStore.getState()
     const before = store.doc
     if (transition) {
-      store.setCrossfadeSettings(
+      store.updateTransition(
         trackId,
         transition.id,
         draftSettings,
         catalog,
       )
     } else {
-      store.addCrossfadeWithSourceBounds(
+      store.addTransition(
         from.id,
         to.id,
         draftSettings,
@@ -275,10 +292,11 @@ function TransitionEditor({
     }
     if (useDocumentStore.getState().doc === before) {
       const unchanged = transition
+        && transition.type === type
         && transition.durationFrames === draftSettings.durationFrames
         && transition.audio.enabled === draftSettings.audio.enabled
         && transition.audio.curve === draftSettings.audio.curve
-      setError(unchanged ? null : 'The crossfade changed before this edit could be applied.')
+      setError(unchanged ? null : 'The transition changed before this edit could be applied.')
       return
     }
     setError(null)
@@ -286,6 +304,7 @@ function TransitionEditor({
   }
 
   const active = transition !== undefined
+  const name = transitionName(transition?.type)
   const durationTestId = active
     ? `transition-duration-${transition.id}`
     : `transition-duration-${from.id}-${to.id}`
@@ -294,7 +313,7 @@ function TransitionEditor({
     <form
       id={id}
       className="transition-editor"
-      aria-label={`${active ? 'Edit' : 'Add'} crossfade ${endpointLabel}`}
+      aria-label={`${active ? 'Edit' : 'Add'} ${name} ${endpointLabel}`}
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
@@ -302,12 +321,28 @@ function TransitionEditor({
       }}
     >
       <label className="transition-editor-field">
-        <span>Crossfade duration in frames</span>
+        <span>Transition type</span>
+        <select
+          className="transition-type"
+          value={type}
+          disabled={locked}
+          onChange={(event) => {
+            if (isTransitionType(event.target.value)) setType(event.target.value)
+            setError(null)
+          }}
+        >
+          {Object.entries(TRANSITION_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="transition-editor-field">
+        <span>{TRANSITION_LABELS[type]} duration in frames</span>
         <input
           ref={inputRef}
           className="transition-duration"
           data-testid={durationTestId}
-          aria-label="Crossfade duration in frames"
+          aria-label={`${TRANSITION_LABELS[type]} duration in frames`}
           aria-invalid={draftDuration === null || !available || error !== null}
           aria-describedby={`${availabilityId}${error ? ` ${errorId}` : ''}`}
           type="number"
@@ -390,14 +425,14 @@ function TransitionEditor({
             type="button"
             className="transition-remove"
             data-testid={`transition-remove-${transition.id}`}
-            aria-label={`Remove crossfade ${endpointLabel}`}
+            aria-label={`Remove ${name} ${endpointLabel}`}
             disabled={locked}
             onClick={() => {
               const store = useDocumentStore.getState()
               const before = store.doc
               store.removeTransition(trackId, transition.id)
               if (useDocumentStore.getState().doc === before) {
-                setError('This crossfade could not be removed.')
+                setError('This transition could not be removed.')
               } else {
                 onClose(false)
               }
@@ -476,6 +511,7 @@ function TransitionSeam({
   const seamFrame = from.timelineRange.startFrame
     + from.timelineRange.durationFrames
   const active = transition !== undefined
+  const name = transitionName(transition?.type)
 
   return (
     <div
@@ -523,13 +559,13 @@ function TransitionSeam({
             ? `transition-toggle-${transition.id}`
             : `transition-add-${from.id}-${to.id}`
         }
-        aria-label={`${active ? 'Edit' : 'Add'} crossfade ${endpointLabel}`}
+        aria-label={`${active ? 'Edit' : 'Add'} ${name} ${endpointLabel}`}
         aria-expanded={open}
         aria-controls={open ? editorId : undefined}
         title={
           locked
-            ? `Unlock the track to ${active ? 'edit' : 'add'} this crossfade`
-            : `${open ? 'Close' : active ? 'Edit' : 'Add'} crossfade`
+            ? `Unlock the track to ${active ? 'edit' : 'add'} this ${name}`
+            : `${open ? 'Close' : active ? 'Edit' : 'Add'} ${name}`
         }
         disabled={locked || timelineMaximum < 1}
         onClick={() => {
@@ -537,7 +573,7 @@ function TransitionSeam({
           else openEditor()
         }}
       >
-        {active ? 'CF' : '+'}
+        {active ? isTransitionType(transition.type) ? TRANSITION_BADGE[transition.type] : '?' : '+'}
       </button>
 
       {open && (

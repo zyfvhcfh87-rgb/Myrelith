@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { defaultClipAnimation } from '../domain/clipAnimation'
@@ -115,6 +115,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  cleanup()
   useMediaStore.getState().clearAssets()
   warnSpy.mockRestore()
 })
@@ -180,7 +181,7 @@ describe('DynamicZoomEditor', () => {
     expect(apply).toHaveAccessibleDescription(/known positive source dimensions/)
     expect(screen.getByRole('status')).toHaveTextContent('known positive source dimensions')
 
-    useMediaStore.setState({ descriptors: new Map([[descriptor.id, descriptor]]) })
+    act(() => { useMediaStore.setState({ descriptors: new Map([[descriptor.id, descriptor]]) }) })
     rerender(<Harness locked />)
     expect(screen.getByRole('combobox', { name: 'Preset' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('Unlock this video track')
@@ -194,7 +195,7 @@ describe('DynamicZoomEditor', () => {
         effectTracks: [],
       },
     })
-    useDocumentStore.getState().setDoc(doc(rotating))
+    act(() => { useDocumentStore.getState().setDoc(doc(rotating)) })
     rerender(<Harness />)
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('Reset Rotation animation')

@@ -4,10 +4,7 @@
  * then commits at most one documentStore history entry.
  */
 
-import {
-  createSourceBoundsCatalog,
-  type SourceBoundsCatalog,
-} from '../domain/crossfadePlan'
+import { createSourceBoundsCatalog } from '../domain/crossfadePlan'
 import type { ClipId } from '../domain/schema'
 import {
   defaultTrackTargets,
@@ -27,10 +24,6 @@ export interface SequenceEditCommandExtras {
   readonly rollDeltaFrames?: number
   readonly playheadFrame?: number
   readonly selectedClipId?: ClipId
-}
-
-function currentSourceBoundsCatalog(): SourceBoundsCatalog {
-  return createSourceBoundsCatalog(useMediaStore.getState().assets.values())
 }
 
 export function resolvedTrackTargets(): TrackTargets {
@@ -91,7 +84,10 @@ export function currentSequenceEditInput(
     patchAudio: source.patchAudio,
     selectedClipId: extras.selectedClipId ?? transport.selectedClipId,
     rollDeltaFrames: extras.rollDeltaFrames,
-    sourceBoundsCatalog: currentSourceBoundsCatalog(),
+    sourceBoundsCatalog: createSourceBoundsCatalog(
+      media.descriptors.values(),
+      kind === 'roll' ? document.doc.frameRate : undefined,
+    ),
   }
 }
 

@@ -205,11 +205,12 @@ export default function LinkSelectionControls() {
         ref={linkButtonRef}
         type="button"
         className="inspector-link"
+        aria-label="Link selected audio and video clips"
         aria-disabled={!resolution.eligible}
         aria-describedby="inspector-link-status"
         onClick={linkSelectedClips}
       >
-        Link selected audio and video clips
+        Link
       </button>
       <span
         id="inspector-link-status"
@@ -224,13 +225,14 @@ export default function LinkSelectionControls() {
           <button
             type="button"
             className="inspector-unlink"
+            aria-label="Unlink audio/video"
             data-testid="inspector-unlink"
             aria-disabled={!unlinkResolution.eligible}
             aria-describedby="inspector-unlink-status"
             onClick={unlinkSelectedClip}
           >
             <LinkBreak aria-hidden="true" size={15} weight="bold" />
-            Unlink audio/video
+            Unlink
           </button>
           <span
             id="inspector-unlink-status"

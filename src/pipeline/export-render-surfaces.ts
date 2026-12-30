@@ -1,9 +1,10 @@
 /**
  * Render surfaces owned by one finite export sink: the output canvas, the
- * optional lens-correction WebGL backend, and the lazily created transition
+ * optional lens and pixel effects WebGL backends, and the lazily created transition
  * leg/group scratch canvases. The sink releases them exactly once.
  */
 
+import { WebGl2PixelEffectsBackend } from './pixelEffectsWebgl'
 import { errorMessage } from '../domain/errors'
 import { hasVideoBusEffects, videoBusRenderBudgetError } from '../domain/videoBusStage'
 import type { TimelineDoc } from '../domain/schema'
@@ -27,7 +28,7 @@ export interface ExportRenderSurfaces {
   readonly ctx: Composite2D
   readonly lensRemapProvider: LensRemapProvider | null
   readonly transitionSurfaceProvider: TransitionSurfaceProvider
-  /** Idempotent: disposes the lens backend and shrinks every owned canvas. */
+  /** Idempotent: disposes both WebGL backends and shrinks every owned canvas. */
   release(): void
 }
 
@@ -42,9 +43,9 @@ export interface ExportRenderSurfaceOptions {
   }>
 }
 
-function shrinkCanvas(canvas: OffscreenCanvas): void {
-  canvas.width = 1
-  canvas.height = 1
+function shrinkCanvas(canvas: OffscreenCanvas, size = 1): void {
+  canvas.width = size
+  canvas.height = size
 }
 
 /**
@@ -114,16 +115,23 @@ export function createExportRenderSurfaces(
     lensBackend?.dispose()
     throw cause
   }
-  const context = canvas.getContext('2d', {
-    colorSpace: 'srgb',
-    ...(options.alpha ? { alpha: true } : {}),
-  })
-  if (!context) {
+  let context: OffscreenCanvasRenderingContext2D | null
+  try {
+    context = canvas.getContext('2d', {
+      colorSpace: 'srgb',
+      ...(options.alpha ? { alpha: true } : {}),
+    })
+    if (!context) throw new Error(`Could not create the ${options.label} 2D context`)
+  } catch (cause) {
     lensBackend?.dispose()
     shrinkCanvas(canvas)
-    throw new Error(`Could not create the ${options.label} 2D context`)
+    throw cause
   }
 
+  const pixelEffectsGpu = new WebGl2PixelEffectsBackend({
+    includeExportReadback: true,
+    retainedLensBytes: () => lensBackend?.retainedBytes() ?? 0,
+  })
   let transitionSurfaces: TransitionSurfaces | null = null
   let released = false
   return {
@@ -131,6 +139,7 @@ export function createExportRenderSurfaces(
     ctx: context as Composite2D,
     lensRemapProvider,
     transitionSurfaceProvider: {
+      pixelEffectsGpu,
       get: () => {
         if (transitionSurfaces) return transitionSurfaces
         const scratchSettings: CanvasRenderingContext2DSettings = {
@@ -138,25 +147,31 @@ export function createExportRenderSurfaces(
           willReadFrequently: true,
           ...(options.alpha ? { alpha: true } : {}),
         }
-        const legCanvas = new OffscreenCanvas(doc.width, doc.height)
-        const legContext = legCanvas.getContext('2d', scratchSettings)
-        const groupCanvas = new OffscreenCanvas(doc.width, doc.height)
-        const groupContext = groupCanvas.getContext('2d', scratchSettings)
-        if (!legContext || !groupContext) {
-          shrinkCanvas(legCanvas)
-          shrinkCanvas(groupCanvas)
-          throw new Error(`Could not create ${options.label} transition 2D contexts`)
+        let legCanvas: OffscreenCanvas | undefined
+        let groupCanvas: OffscreenCanvas | undefined
+        try {
+          legCanvas = new OffscreenCanvas(doc.width, doc.height)
+          const legContext = legCanvas.getContext('2d', scratchSettings)
+          if (!legContext) throw new Error(`Could not create ${options.label} transition 2D contexts`)
+          groupCanvas = new OffscreenCanvas(doc.width, doc.height)
+          const groupContext = groupCanvas.getContext('2d', scratchSettings)
+          if (!groupContext) throw new Error(`Could not create ${options.label} transition 2D contexts`)
+          transitionSurfaces = {
+            leg: { canvas: legCanvas, ctx: legContext as Composite2D },
+            group: { canvas: groupCanvas, ctx: groupContext as Composite2D },
+          }
+          return transitionSurfaces
+        } catch (cause) {
+          if (legCanvas) shrinkCanvas(legCanvas, 0)
+          if (groupCanvas) shrinkCanvas(groupCanvas, 0)
+          throw cause
         }
-        transitionSurfaces = {
-          leg: { canvas: legCanvas, ctx: legContext as Composite2D },
-          group: { canvas: groupCanvas, ctx: groupContext as Composite2D },
-        }
-        return transitionSurfaces
       },
     },
     release: () => {
       if (released) return
       released = true
+      pixelEffectsGpu.dispose()
       lensBackend?.dispose()
       lensBackend = null
       if (transitionSurfaces) {

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createTitleUpgradeController } from '../../app/titleUpgradeController'
 import type { TextPropsPatch } from '../../domain/operations'
 import type { Clip, TextFontFamily } from '../../domain/schema'
 import {
@@ -10,7 +11,10 @@ import { useDocumentStore } from '../../state/documentStore'
 import { useTransportStore } from '../../state/transportStore'
 import { NumberField, TextAreaField } from './InspectorFields'
 
+const upgradeController = createTitleUpgradeController()
+
 export default function TextOverlayFields({ clip, locked }: { clip: Clip; locked: boolean }) {
+  const playing = useTransportStore((state) => state.isPlaying || state.isScrubbing)
   const text = clip.text
   const [message, setMessage] = useState<string | null>(null)
   if (!text) return null
@@ -57,6 +61,17 @@ export default function TextOverlayFields({ clip, locked }: { clip: Clip; locked
   return (
     <section className="inspector-text" aria-labelledby="inspector-text-heading">
       <div className="inspector-section-heading" id="inspector-text-heading">Text</div>
+      <button
+        type="button"
+        className="inspector-action"
+        aria-controls="workspace-timeline-panel"
+        disabled={playing}
+        aria-disabled={locked || playing}
+        onClick={() => setMessage(upgradeController.upgrade(upgradeController.begin(clip.id), 'animate'))}
+      >
+        Upgrade &amp; animate
+      </button>
+      {message && <div className="inspector-text-status" role="alert">{message}</div>}
       <div className="inspector-grid">
         <TextAreaField value={text.content} disabled={locked} onCommit={(content) => commit({ content })} />
         <label className="inspector-field">
@@ -95,8 +110,8 @@ export default function TextOverlayFields({ clip, locked }: { clip: Clip; locked
         <NumberField label="Shadow X" value={text.shadowOffsetXPx} step={1} min={-TEXT_OVERLAY_LIMITS.maxShadowOffsetPx} max={TEXT_OVERLAY_LIMITS.maxShadowOffsetPx} testId="inspector-text-shadow-x" disabled={locked} onCommit={(shadowOffsetXPx) => commit({ shadowOffsetXPx })} />
         <NumberField label="Shadow Y" value={text.shadowOffsetYPx} step={1} min={-TEXT_OVERLAY_LIMITS.maxShadowOffsetPx} max={TEXT_OVERLAY_LIMITS.maxShadowOffsetPx} testId="inspector-text-shadow-y" disabled={locked} onCommit={(shadowOffsetYPx) => commit({ shadowOffsetYPx })} />
       </div>
-      <div className="inspector-text-status" role={message ? 'alert' : 'status'} aria-live="polite">
-        {message ?? (locked ? 'Unlock this video track to edit the overlay.' : 'Ctrl/Cmd+Enter commits multiline text.')}
+      <div className="inspector-text-status" role="status" aria-live="polite">
+        {locked ? 'Unlock this video track to edit the overlay.' : 'Ctrl/Cmd+Enter commits multiline text.'}
       </div>
       <button
         type="button"

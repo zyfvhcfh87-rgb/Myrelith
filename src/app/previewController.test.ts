@@ -4,7 +4,7 @@
  * videos warm and forwards each document-referenced still to the worker once.
  */
 
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { LocalDecoderBudget } from '../codecs/mediaCodecFallbacks'
 import type { PortableAssetDescriptor } from '../domain/projectFile'
 import type { SourceBoundsCatalog } from '../domain/crossfadePlan'
@@ -104,7 +104,6 @@ class FakeBridge implements BridgeLike {
   opened: Array<{
     assetId: string
     blob: Blob
-    rate: FrameRate
     budget: LocalDecoderBudget
     runtimeToken: object
   }> = []
@@ -121,7 +120,6 @@ class FakeBridge implements BridgeLike {
   openImpl: (
     assetId: string,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ) => Promise<void> = async () => {}
@@ -152,12 +150,11 @@ class FakeBridge implements BridgeLike {
   async openAsset(
     assetId: string,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ): Promise<void> {
-    this.opened.push({ assetId, blob, rate, budget, runtimeToken })
-    await this.openImpl(assetId, blob, rate, budget, runtimeToken)
+    this.opened.push({ assetId, blob, budget, runtimeToken })
+    await this.openImpl(assetId, blob, budget, runtimeToken)
     this.onAssetReady?.(assetId)
   }
 
@@ -523,6 +520,8 @@ describe('previewController', () => {
   })
 
   test('shows the current render failure, ignores a late old draw, and clears on a fresh successful draw', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const first = deferred<RenderFrameResult>(), second = deferred<RenderFrameResult>()
     const { deps, bridge } = makeDeps()
     const drawn: RenderFrameResult = { status: 'drawn', drawnClipIds: [], missingClipIds: [], renderMs: 1 }
@@ -545,6 +544,10 @@ describe('previewController', () => {
     usePreviewStatusStore.getState().setRenderError('Old failure')
     await disposePreview()
     expect(usePreviewStatusStore.getState().renderError).toBeNull()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[previewController] render failed:',
+      'renderFrame failed: VideoEffectStageExecutionError: Pixel work exceeds the 256 MiB limit.',
+    )
   })
 
   test('drains playback lanes before a queued paused repaint can run', async () => {
@@ -939,7 +942,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: asset.id,
       blob,
-      rate: F60,
       budget: {
         fileBytes: 1,
         durationMicroseconds: 2_000_000,
@@ -1327,7 +1329,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: reconnected.id,
       blob,
-      rate: F60,
       budget: expect.objectContaining({
         fileBytes: 1,
         durationMicroseconds: 2_000_000,
@@ -1369,7 +1370,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: online.id,
       blob,
-      rate: F60,
       budget: expect.objectContaining({
         fileBytes: 1,
         durationMicroseconds: 2_000_000,

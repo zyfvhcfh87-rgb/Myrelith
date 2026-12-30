@@ -2,6 +2,7 @@ import { COLOR_LUT_LIMITS } from './colorLut'
 import { isColorGradingPixel, isColorGradingType, type ColorGradingContext } from './colorGradingEffects'
 import { effectRegistration, resolveEffectStack, type EffectCapability } from './effectStack'
 import type { EffectDescriptor, TimelineDoc } from './schema'
+import { isVisibleTransitionLeg } from './crossfadePlan'
 import type { VideoCompositionPlan } from './videoCompositionPlan'
 
 export function gradingPlanStacks(plan: VideoCompositionPlan): readonly (readonly EffectDescriptor[])[] {
@@ -9,7 +10,7 @@ export function gradingPlanStacks(plan: VideoCompositionPlan): readonly (readonl
     if (item.kind === 'title' && !item.title.elements.length) return []
     const tracks = 'trackEffects' in item ? [item.trackEffects ?? []] : []
     if (item.kind === 'clip') return [...tracks, item.request.clip.effects]
-    if (item.kind === 'crossfade') return [...tracks, ...item.requests.map((request) => request.clip.effects)]
+    if (item.kind === 'crossfade') return [...tracks, ...item.requests.filter(isVisibleTransitionLeg).map((request) => request.clip.effects)]
     if (item.kind === 'text' || item.kind === 'title') return [...tracks, item.clip.effects]
     if (item.kind === 'adjustment') return [item.adjustment.effects]
     if (item.kind === 'video-bus') return [item.effects]

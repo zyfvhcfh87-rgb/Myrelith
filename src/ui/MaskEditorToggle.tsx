@@ -5,12 +5,11 @@ import { useTransportStore } from '../state/transportStore'
 export default function MaskEditorToggle({ clipId, effectId }: { clipId: string; effectId: string }) {
   const doc = useDocumentStore((state) => state.doc)
   const target = useTransportStore((state) => state.maskEditorTarget)
-  const frame = useTransportStore((state) => state.playheadFrame)
-  const playing = useTransportStore((state) => state.isPlaying || state.isScrubbing)
+  const frame = useTransportStore((state) => state.isPlaying || state.isScrubbing ? null : state.playheadFrame)
   const selected = target?.clipId === clipId && target.effectId === effectId && target.sequenceId === doc.id
   const next: MaskEditTarget = { sequenceId: doc.id, clipId, effectId }
-  let reason = playing ? 'Pause playback before editing a mask.' : ''
-  try { maskEditingTarget(doc, next, frame) }
+  let reason = frame === null ? 'Pause playback before editing a mask.' : ''
+  try { if (frame !== null) maskEditingTarget(doc, next, frame) }
   catch (cause) { reason = cause instanceof Error ? cause.message : 'This mask is unavailable.' }
   return <div className="inspector-effect-parameter">
     <button type="button" id={`mask-editor-toggle-${effectId}`} aria-pressed={selected} aria-disabled={!!reason && !selected}

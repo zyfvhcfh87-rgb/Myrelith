@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { expandedTitleProject } from '../test/titleOwnerFixtures'
 import { builtInTitleTemplates, captureTitleTemplate, instantiateTitleTemplate, mutateTitleTemplateLibrary, readTitleTemplateLibrary, titleTemplateFromLibrary, readTitleTemplate, titleTemplateConversion } from './titleTemplates'
 import { readTitleElement } from './titleElements'
@@ -31,11 +31,16 @@ describe('title templates', () => {
     expect(template.titleTracks[0].keyframes[0].value).toBe(200)
   })
   test('rejects overlap, locked target, and out-of-range conversion without changing the project', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = expandedTitleProject(), template = capture(); let id = 0
     expect(() => instantiateTitleTemplate(project, 'root', project.sequences[0].tracks[0].id, 0, template, () => `id-${++id}`)).toThrow(/cannot fit/)
     expect(() => instantiateTitleTemplate(project, 'root', 'missing', 0, template, () => `id-${++id}`)).toThrow(/unlocked video/)
     const huge = { ...project, sequences: project.sequences.map((sequence) => ({ ...sequence, width: 65535, height: 65535 })) }
     expect(() => instantiateTitleTemplate(huge, 'root', project.sequences[0].tracks[0].id, 200, template, () => `id-${++id}`)).toThrow(/conversion/)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] insertClip rejected: insert would overlap a clip on the target track',
+    )
   })
   test('unknown records survive every storage mutation; future envelope is read-only', () => {
     const unknown = { version: 7, id: 'future', name: 'Future', inert: ['retained', 42] }

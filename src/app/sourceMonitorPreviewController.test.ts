@@ -52,7 +52,6 @@ class FakeBridge implements SourcePreviewBridge {
   opened: Array<{
     assetId: string
     blob: Blob
-    rate: FrameRate
     budget: LocalDecoderBudget
     runtimeToken: object
   }> = []
@@ -73,11 +72,10 @@ class FakeBridge implements SourcePreviewBridge {
   async openAsset(
     assetId: string,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ): Promise<void> {
-    this.opened.push({ assetId, blob, rate, budget, runtimeToken })
+    this.opened.push({ assetId, blob, budget, runtimeToken })
     await this.openAssetImpl?.(assetId)
     this.onAssetReady?.(assetId)
   }
@@ -261,7 +259,6 @@ describe('sourceMonitorPreviewController', () => {
     expect(bridge.opened).toEqual([expect.objectContaining({
       assetId: 'asset-source',
       blob,
-      rate: F30,
     })])
     expect(bridge.docs.at(-1)).toMatchObject({
       width: 1280,

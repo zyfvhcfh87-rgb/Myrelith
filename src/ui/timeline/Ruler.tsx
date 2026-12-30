@@ -29,7 +29,8 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
-import { timelineDisplayDurationFrames } from '../../domain/selectors'
+import { pause } from '../../app/transportController'
+import { docDurationFrames, timelineDisplayDurationFrames } from '../../domain/selectors'
 import { formatTimecode, secondsToFrames } from '../../domain/time'
 import { timelineMarkers } from '../../domain/timelineMarkers'
 import {
@@ -321,12 +322,12 @@ export default function Ruler() {
     const current = useTransportStore.getState().playheadFrame
     const second = secondsToFrames(1, frameRate)
     let next: number | null = null
-    if (event.key === 'ArrowLeft') next = current - (event.shiftKey ? 10 : 1)
-    else if (event.key === 'ArrowRight') next = current + (event.shiftKey ? 10 : 1)
+    if (event.key === 'ArrowLeft') next = current - (event.shiftKey ? 5 : 1)
+    else if (event.key === 'ArrowRight') next = current + (event.shiftKey ? 5 : 1)
     else if (event.key === 'PageUp') next = current - second
     else if (event.key === 'PageDown') next = current + second
     else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = lastSeekFrame
+    else if (event.key === 'End') next = Math.max(0, docDurationFrames(useDocumentStore.getState().doc) - 1)
     else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -339,7 +340,8 @@ export default function Ruler() {
     }
     event.preventDefault()
     event.stopPropagation()
-    seekTo(next, event.altKey)
+    pause()
+    seekTo(next, event.altKey || event.shiftKey || event.key === 'Home' || event.key === 'End')
   }
 
   return (
@@ -433,7 +435,7 @@ export default function Ruler() {
         aria-valuemax={lastSeekFrame}
         aria-valuenow={announcedPlayhead}
         aria-valuetext={formatTimecode(announcedPlayhead, frameRate)}
-        aria-keyshortcuts="ArrowLeft ArrowRight Home End PageUp PageDown"
+        aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End PageUp PageDown"
         aria-describedby="timeline-ruler-seek-help"
         onFocus={() => {
           seekOriginFrameRef.current = useTransportStore.getState().playheadFrame
@@ -447,8 +449,8 @@ export default function Ruler() {
         onKeyDown={handleSeekKeyDown}
       />
       <span id="timeline-ruler-seek-help" className="visually-hidden">
-        Arrow keys move one frame, Shift+arrow moves ten, Page Up and Page Down
-        move one second, Home and End jump to the bounds, Escape restores the
+        Arrow keys move one frame, Shift+arrow moves five, Page Up and Page Down
+        move one second, Home and End jump to sequence bounds, Escape restores the
         playhead from when this ruler received focus, and Alt bypasses snapping.
       </span>
       {ticks.map((frame) => (

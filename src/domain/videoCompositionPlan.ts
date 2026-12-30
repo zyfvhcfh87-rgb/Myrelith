@@ -229,7 +229,7 @@ function resolveCrossfadeGroupAnimation(
     request: CrossfadeFrameGroup['requests'][number],
   ): PlannedCrossfadeFrameRequest => {
     const clip = resolveClipAnimationAtFrame(request.clip, group.frame)
-    const effectStagePlan = effectStagePlanner.planClip(clip, group.frame)
+    const effectStagePlan = request.weight > 0 ? effectStagePlanner.planClip(clip, group.frame) : null
     return {
       ...request,
       clip,

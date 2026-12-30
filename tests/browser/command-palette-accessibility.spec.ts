@@ -34,7 +34,20 @@ test('discovers only real commands, contains focus, and keeps measured editor ta
 
   await commandTrigger.focus()
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Projects' })).toBeFocused()
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Tab')
+  const project = page.getByRole('button', { name: 'Project', exact: true })
+  await expect(project).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Projects' })).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(page.getByRole('menuitem', { name: 'OTIO' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(project).toBeFocused()
+  await project.click()
+  await page.locator('.toolbar-brand').click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(project).toBeFocused()
 
   await save.focus()
   await page.keyboard.press('Control+K')
@@ -100,7 +113,7 @@ test('discovers only real commands, contains focus, and keeps measured editor ta
   const longLabel = 'A deliberately long accessibility label that remains readable while the editor is narrow'
   await textDialog.getByRole('textbox', { name: 'Text', exact: true }).fill(longLabel)
   await textDialog.getByRole('button', { name: 'Add text', exact: true }).click()
-  await expect(page.getByRole('tablist', { name: 'Video inspector sections' })).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Inspector sections' })).toBeVisible()
   await expect(page.getByTestId('inspector-text-content')).toHaveValue(longLabel)
 
   const undersizedTargets = await page.locator(

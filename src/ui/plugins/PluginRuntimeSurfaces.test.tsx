@@ -288,6 +288,24 @@ describe('Issue 77 runtime UI surfaces', () => {
     expect(onMigrateEffect).toHaveBeenCalledWith('effect-1')
   })
 
+  test('keyboard review focuses confirmation and Back restores the review button', async () => {
+    const user = userEvent.setup()
+    render(<PluginExportBlockBody issues={issues} reviewToken="review" documentRevision="1"
+      onCancel={vi.fn()} onExportBypassed={vi.fn()} />)
+    const review = () => screen.getByRole('button', { name: 'Review bypass…' })
+    review().focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('checkbox')).toHaveFocus()
+    await user.keyboard(' ')
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Back to blocked effects' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(review()).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(screen.getByRole('checkbox')).toHaveFocus()
+  })
+
   test('displays exact package identity and returns the opaque app-minted review token', () => {
     const onExportBypassed = vi.fn()
     render(

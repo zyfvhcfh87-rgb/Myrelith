@@ -26,7 +26,7 @@ import type { PortableColorLut } from '../domain/colorLutCatalog'
 
 import type { MediaRuntimeFailure } from '../domain/mediaCompatibility'
 import type { PresentationProfile } from '../domain/presentationProfile'
-import type { AssetId, ClipId, FrameRate, TimelineDoc } from '../domain/schema'
+import type { AssetId, ClipId, TimelineDoc } from '../domain/schema'
 import type { LocalDecoderBudget } from '../codecs/mediaCodecFallbacks'
 import type { VideoScopeAnalysis } from '../domain/videoScopes'
 import {
@@ -137,7 +137,6 @@ export class RenderAssetOpenError extends Error {
 /** Blob-backed source owned and decoded by the render worker. */
 interface VideoAssetSource {
   kind: 'video'
-  rate: FrameRate
   runtimeToken: object
 }
 
@@ -327,7 +326,6 @@ export class RenderWorkerBridge {
   openAsset(
     assetId: AssetId,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object = {},
   ): Promise<void> {
@@ -338,7 +336,7 @@ export class RenderWorkerBridge {
     const setupId = this.takeSetupId()
     return this.commitAssetSetup(
       assetId,
-      { kind: 'video', rate, runtimeToken },
+      { kind: 'video', runtimeToken },
       setupId,
       { type: 'openAsset', assetId, setupId, blob, budget },
     )

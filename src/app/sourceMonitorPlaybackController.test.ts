@@ -31,6 +31,8 @@ import {
 import {
   configureTransport,
   disposeTransport,
+  drainProgramPlayback,
+  stepProgramShuttle,
   pauseAndDrainPlayback,
   play,
 } from './transportController'
@@ -429,6 +431,58 @@ describe('source / program exclusive playback', () => {
     expect(source().session?.playheadFrame).toBe(15)
   })
 
+  test('a second Program L waits on the original Source drain and starts just the latest rate', async () => {
+    openReadySource()
+    stepShuttle('l')
+    const audio = await startedSourceAudio()
+    await waitForSourceClock()
+    const cleanup = deferred<void>()
+    audio.stop.mockReturnValueOnce(cleanup.promise)
+    try {
+      stepProgramShuttle('l')
+      expect(source().playbackOwner).toBe('program')
+      stepProgramShuttle('l')
+      fake.clock.currentTime = 1
+      fake.pump()
+      expect(transport().playheadFrame).toBe(0)
+      expect(fake.pendingCount()).toBe(0)
+      transport().setPlayheadFrame(17)
+    } finally { cleanup.resolve() }
+    await drainProgramPlayback()
+    expect(fake.pendingCount()).toBe(1)
+    expect(fake.startAudio).not.toHaveBeenCalled()
+    fake.clock.currentTime = 1.5
+    fake.pump()
+    expect(transport().playheadFrame).toBe(47)
+  })
+
+  test.each(['scrub', 'sequence'] as const)('a %s change during the first Source drain cancels Program startup', async action => {
+    openReadySource()
+    stepShuttle('l')
+    const audio = await startedSourceAudio()
+    await waitForSourceClock()
+    const cleanup = deferred<void>()
+    audio.stop.mockReturnValueOnce(cleanup.promise)
+    try {
+      stepProgramShuttle('l')
+      expect(transport().isPlaying).toBe(true)
+      if (action === 'scrub') {
+        transport().setIsScrubbing(true)
+        transport().setPlayheadFrame(53)
+        stepProgramShuttle('l')
+        expect(transport().isPlaying).toBe(false)
+        transport().setIsScrubbing(false)
+      } else {
+        useDocumentStore.getState().setDoc({ ...makeDoc(), id: 'new-sequence' })
+      }
+    } finally { cleanup.resolve() }
+    await drainProgramPlayback()
+    expect(fake.pendingCount()).toBe(0)
+    expect(fake.startAudio).not.toHaveBeenCalled()
+    expect(transport().isPlaying).toBe(false)
+    if (action === 'scrub') expect(transport().playheadFrame).toBe(53)
+  })
+
   test('requestPlayback(program) stops source without starting Program mix', async () => {
     openReadySource()
     source().stepShuttle('l')
@@ -709,5 +763,32 @@ describe('source audio audition', () => {
     expect(getSourceAudioPlaybackDiagnostics()).toBeNull()
     await vi.waitFor(() => expect(audio.stop).toHaveBeenCalled())
     expect(fake.pendingCount()).toBe(0)
+  })
+
+  test('closing Source with pending audio cleanup still blocks immediate Program playback until retired', async () => {
+    useDocumentStore.getState().setDoc({
+      ...makeDoc(),
+      tracks: [makeTrack('A1', [makeClip('clipA', 120)], 'audio')],
+    })
+    openReadySource()
+    stepShuttle('l')
+    const audio = await startedSourceAudio()
+    await waitForSourceClock()
+    const stopGate = deferred<void>()
+    audio.stop.mockImplementationOnce(() => stopGate.promise)
+
+    closeSource()
+    expect(source().session).toBeNull()
+
+    play()
+    await Promise.resolve()
+    await Promise.resolve()
+    fake.clock.currentTime = 1
+    fake.pump()
+    expect(fake.startAudio).not.toHaveBeenCalled()
+    expect(useTransportStore.getState().playheadFrame).toBe(0)
+
+    stopGate.resolve()
+    await vi.waitFor(() => expect(fake.startAudio).toHaveBeenCalledTimes(1))
   })
 })

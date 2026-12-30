@@ -430,6 +430,12 @@ export function planClipPresentation({
     badge =
       `${editPreview.kind} ${deltaFrames >= 0 ? '+' : ''}${deltaFrames}`
     switch (editPreview.kind) {
+      case 'fade-in':
+        badge = `Fade in ${(clip.audio?.fadeInFrames ?? 0) + deltaFrames}f`
+        break
+      case 'fade-out':
+        badge = `Fade out ${(clip.audio?.fadeOutFrames ?? 0) - deltaFrames}f`
+        break
       case 'trim-start':
         startFrame = timelineRange.startFrame + deltaFrames
         automationMarkerStartFrame = timelineRange.startFrame
@@ -517,7 +523,7 @@ export function planClipPresentation({
       ? clip.text !== undefined
         ? 'Text overlays have no source media, so Slip is unavailable.'
         : 'Still images always show their single source frame, so Slip is unavailable.'
-      : 'Select clip. Hold Ctrl or Command while clicking, or with Enter or Space, to add or remove it from the selection. Use [ and ] to preview a start or end trim, or arrow keys with Slip or Slide. Enter applies a keyboard edit; Escape cancels.'
+      : 'Select clip. Space plays or pauses. Hold Ctrl or Command while clicking, or with Enter or Space, to add or remove it from the selection. Use [ and ] to preview a start or end trim, or arrow keys with Slip or Slide. Enter applies a keyboard edit; Escape cancels.'
 
   return {
     isStillSource,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import type {
   Clip,
   EffectDescriptor,
@@ -282,6 +282,31 @@ function makeOuterLegacyProject(formatVersion: 1 | 2 | 3 | 4 | 5): {
 }
 
 describe('portable project file', () => {
+  test('schema 24 upgrades all sequences without changing any crossfade or other authored bytes', () => {
+    const current = serializeProjectFile(makeMultiSequenceProject())
+    const legacy = current.replaceAll('"schemaVersion":25', '"schemaVersion":24')
+    expect(legacy).not.toBe(current)
+    expect(serializeProjectFile(parseProjectFile(legacy))).toBe(current)
+  })
+
+  test.each(['crossfade', 'dip-to-black', 'dip-to-white', 'wipe-left', 'wipe-right', 'slide-left', 'slide-right'] as const)(
+    'round-trips the %s transition and independent audio intent', (type) => {
+      const file = makeProject()
+      const transition = file.sequences[0].tracks[0].transitions[0]
+      transition.type = type
+      transition.audio = { enabled: true, curve: 'linear' }
+      const wire = serializeProjectFile(file)
+      expect(parseProjectFile(wire).sequences[0].tracks[0].transitions).toEqual([transition])
+      expect(serializeProjectFile(parseProjectFile(wire))).toBe(wire)
+    },
+  )
+
+  test.each(['unknown', '__proto__', null])('rejects unknown transition type %s', (type) => {
+    const file = makeProject()
+    Object.assign(file.sequences[0].tracks[0].transitions[0], { type })
+    expect(() => parseProjectFile(JSON.stringify(file))).toThrow(/transitions.*type.*unknown transition type/)
+  })
+
   test('uses the shared durable document name and id limits', () => {
     expect(PROJECT_FILE_LIMITS.maxIdCharacters).toBe(MAX_DOCUMENT_ID_CHARACTERS)
     expect(PROJECT_FILE_LIMITS.maxNameCharacters).toBe(MAX_PROJECT_NAME_CHARACTERS)
@@ -1074,6 +1099,8 @@ describe('portable project file', () => {
   })
 
   test('every accepted exact-limit live effect edit remains serializable', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = makeProject()
     const clip = project.sequences[0].tracks[0].clips[0]
     clip.effects = []
@@ -1098,6 +1125,9 @@ describe('portable project file', () => {
     const rejected = updateEffectParams(edited, clip.id, effectId, { overflow: true })
     expect(rejected).toBe(edited)
     expect(() => serializeProjectFile({ ...project, sequences: [rejected] })).not.toThrow()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] updateEffectParams rejected: effect params exceed 256 entries',
+    )
   })
 
   test('round-trips semantic captions and rejects malformed persisted cues', () => {

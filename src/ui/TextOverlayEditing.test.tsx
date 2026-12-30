@@ -1,10 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createTextClip, insertClip } from '../domain/operations'
 import { createTimelineDoc, DEFAULT_PROJECT_SETTINGS } from '../domain/projectSettings'
 import { findClip } from '../domain/selectors'
 import { useDocumentStore } from '../state/documentStore'
 import { INITIAL_TRANSPORT_STATE, useTransportStore } from '../state/transportStore'
+import { useMediaStore } from '../state/mediaStore'
+import { parseProjectFile, PROJECT_FILE_LIMITS } from '../domain/projectFile'
+import { exactLegacyTitleFile, titleProjectFromFile } from '../test/titleFileBoundaryFixtures'
+import { legacyTitleProject } from '../test/titleOwnerFixtures'
 import Inspector from './Inspector'
 import TextOverlayDialog from './TextOverlayDialog'
 
@@ -13,6 +17,7 @@ function emptyDoc() {
 }
 
 beforeEach(() => {
+  useMediaStore.setState({ descriptors: new Map(), collections: [] })
   useDocumentStore.getState().setDoc(emptyDoc())
   useTransportStore.setState({ ...INITIAL_TRANSPORT_STATE })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -24,6 +29,42 @@ afterEach(() => {
 })
 
 describe('text overlay editing UI', () => {
+  test('upgrades once, opens the new text element opacity lane and undoes back to the original overlay', () => {
+    const project = legacyTitleProject()
+    useDocumentStore.getState().setProject(project)
+    useTransportStore.getState().setSelectedClip('root-text')
+    useTransportStore.getState().setAnimationFilter('unrelated')
+    render(<Inspector />)
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade & animate' }))
+    const state = useDocumentStore.getState()
+    const clip = state.doc.tracks[0].clips[0]
+    expect(state.past).toHaveLength(1)
+    expect(clip.text).toBeUndefined()
+    const element = (clip.title!.elements as { id: string }[])[0]
+    expect(useTransportStore.getState()).toMatchObject({
+      animationWorkspaceOpen: true, animationSelection: [], animationFilter: '',
+      animationFocusedLane: { kind: 'title', elementId: element.id, property: 'opacity', propertyVersion: 1,
+        owner: { kind: 'clip', id: clip.id } },
+    })
+    act(() => useDocumentStore.getState().undo())
+    expect(useDocumentStore.getState().project).toBe(project)
+    expect(screen.getByRole('button', { name: 'Upgrade & animate' })).toBeVisible()
+  })
+
+  test.each(['locked', 'full file'])('explains a %s rejection without committing or opening animation', (reason) => {
+    const project = reason === 'locked' ? legacyTitleProject()
+      : titleProjectFromFile(parseProjectFile(exactLegacyTitleFile(PROJECT_FILE_LIMITS.maxSerializedCharacters, 22, false)))
+    if (reason === 'locked') project.sequences[0].tracks[0].locked = true
+    useDocumentStore.getState().setProject(project)
+    useTransportStore.getState().setSelectedClip(project.sequences[0].tracks[0].clips[0].id)
+    const before = useDocumentStore.getState()
+    render(<Inspector />)
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade & animate' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(reason === 'locked' ? /Unlock the track/ : /exceeds 10000000 characters/)
+    expect(useDocumentStore.getState()).toBe(before)
+    expect(useTransportStore.getState().animationWorkspaceOpen).toBe(false)
+  }, 30_000)
+
   test('adds a chosen title range and selects it without requiring media', () => {
     const onClose = vi.fn()
     render(<TextOverlayDialog onClose={onClose} />)

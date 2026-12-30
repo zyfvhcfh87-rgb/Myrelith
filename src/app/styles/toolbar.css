@@ -1,86 +1,78 @@
-/* Phase 4.2 toolbar: brand + timeline tool buttons. */
 .toolbar {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-lg);
   width: 100%;
   height: 100%;
-  padding: 0 12px;
+  padding: 0 8px;
   box-sizing: border-box;
 }
 
 .toolbar-brand {
   flex: 0 0 auto;
-  color: #f0f3f7;
-  font-size: 14px;
+  color: var(--text-brand);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
 }
 
 .toolbar-project {
   min-width: 0;
-  display: grid;
-  gap: 1px;
-  padding-left: 12px;
-  border-left: 1px solid #34383e;
+  display: flex;
+  gap: 14px;
+  padding-left: 18px;
+  border-left: 1px solid var(--border-panel);
+  align-items: baseline;
 }
 
 .toolbar-project > strong {
-  max-width: min(22vw, 240px);
+  max-width: min(20vw, 260px);
   overflow: hidden;
-  color: #dce2ea;
-  font-size: 11px;
+  color: var(--text-title);
+  font-size: 13px;
   font-weight: 650;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.toolbar-save-status {
-  color: #818a96;
-  font-size: 9px;
+.toolbar-save-status,
+.toolbar-recovery-status {
+  color: var(--toolbar-status);
+  font-size: 10px;
   line-height: 1.2;
   white-space: nowrap;
 }
 
 .toolbar-save-status[data-state='dirty'] {
-  color: #d6ad64;
-}
-
-.toolbar-save-status[data-state='error'] {
-  color: #f08383;
-}
-
-.toolbar-recovery-status {
-  color: #6f94c2;
-  font-size: 8px;
-  line-height: 1.2;
-  white-space: nowrap;
+  color: var(--status-warn);
 }
 
 .toolbar-recovery-status[data-state='saving'] {
-  color: #8fb6e5;
+  color: var(--status-info);
 }
 
+.toolbar-save-status[data-state='error'],
 .toolbar-recovery-status[data-state='error'] {
-  color: #f08383;
+  color: var(--status-danger);
 }
 
 .toolbar-actions {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-sm);
   margin-left: auto;
 }
 
 .toolbar-button,
 .toolbar-export {
-  min-height: 30px;
-  padding: 0 10px;
+  min-height: 34px;
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.01em;
-  border-radius: 5px;
+  border-radius: 7px;
   cursor: pointer;
   transition:
     background-color 120ms ease,
@@ -89,92 +81,49 @@
 }
 
 .toolbar-button {
-  color: #c8d0da;
-  background: #24272c;
-  border: 1px solid #42474f;
+  padding: 0 13px;
+  color: var(--text-secondary);
+  background: var(--toolbar-button-bg);
+  border: 1px solid var(--toolbar-button-border);
 }
 
 .toolbar-button:hover:not(:disabled) {
-  color: #eef2f7;
-  background: #30343a;
-  border-color: #5b626d;
+  color: var(--text-on-accent);
+  background: var(--toolbar-button-hover-bg);
+  border-color: var(--toolbar-button-hover-border);
 }
 
 .toolbar-button:disabled {
-  color: #676d75;
+  color: var(--toolbar-disabled);
   cursor: wait;
   opacity: 0.7;
 }
 
-/* Soft Studio toolbar. */
-.toolbar {
-  gap: 16px;
-  padding: 0 8px;
-}
-
-.toolbar-brand {
-  color: #f4f1e8;
-  font-size: 20px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
-}
-
-.toolbar-project {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  padding-left: 18px;
-  border-left-color: #34465d;
-}
-
-.toolbar-project > strong {
-  max-width: min(20vw, 260px);
-  color: #eef3fa;
-  font-size: 13px;
-}
-
-.toolbar-save-status,
-.toolbar-recovery-status {
-  color: #83a0c0;
-  font-size: 10px;
-}
-
 .toolbar-save-status[data-state='clean'] {
-  color: #8eb270;
+  color: var(--status-ok);
 }
 
 .toolbar .placeholder-note {
-  color: #60738d;
   font-size: 10px;
 }
 
-.toolbar-actions {
-  gap: 8px;
-}
-
-.toolbar-button,
 .toolbar-export {
-  min-height: 34px;
-  padding: 0 13px;
-  color: #dce6f2;
-  background: #172435;
-  border: 1px solid #34475f;
-  border-radius: 7px;
+  padding: 0 14px;
+  color: var(--text-button-bright);
+  background: var(--accent-primary);
+  border: 1px solid var(--accent-primary-border);
 }
 
-.toolbar-button:hover:not(:disabled) {
-  color: #fff;
-  background: #1e2f45;
-  border-color: #536b89;
-}
-
-.toolbar-export {
-  color: #fff;
-  background: #4f80ee;
-  border-color: #6794f5;
+.toolbar-export:hover {
+  background: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover-border);
 }
 
 .toolbar-export:hover:not(:disabled) {
-  background: #5b8bf2;
-  border-color: #82a8fa;
+  background: var(--toolbar-export-hover-bg);
+  border-color: var(--toolbar-export-hover-border);
+}
+
+.toolbar-export:active {
+  transform: translateY(1px);
 }

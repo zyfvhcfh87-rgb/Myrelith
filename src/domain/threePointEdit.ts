@@ -57,6 +57,7 @@ import {
   microsecondsDurationToFrames,
   microsecondsToFrames,
   rangeEnd,
+  rangeOverlap,
   rateEquals,
 } from './time'
 import type { SourceBoundsCatalog } from './crossfadePlan'
@@ -630,7 +631,8 @@ function planLiftOrExtract(input: SequenceEditInput): SequenceEditPlan {
     for (const track of input.doc.tracks) {
       if (!trackIds.includes(track.id)) continue
       for (const clip of track.clips) {
-        if (clip.linkGroupId && lockedGroups.has(clip.linkGroupId)) {
+        if (clip.linkGroupId && lockedGroups.has(clip.linkGroupId)
+          && rangeOverlap(clip.timelineRange, range)) {
           return rejectPlan('linked-participant-locked')
         }
       }

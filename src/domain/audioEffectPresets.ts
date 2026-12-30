@@ -6,6 +6,9 @@ import {
   COMPRESSOR_EFFECT_VERSION,
   DEFAULT_COMPRESSOR_PARAMS,
   DEFAULT_EQ_PARAMS,
+  DEFAULT_NOISE_REDUCTION_PARAMS,
+  NOISE_REDUCTION_EFFECT_TYPE,
+  NOISE_REDUCTION_EFFECT_VERSION,
   DEFAULT_LIMITER_PARAMS,
   LIMITER_EFFECT_TYPE,
   LIMITER_EFFECT_VERSION,
@@ -77,6 +80,17 @@ export const AUDIO_EFFECT_PRESETS: readonly AudioEffectPreset[] = Object.freeze(
       }),
       limiter({ ceilingDb: -1, releaseMs: 40 }),
     ],
+  },
+  {
+    id: 'clean-dialogue',
+    label: 'Clean dialogue / room noise',
+    detail: 'Reduce steady room noise and low rumble while keeping speech clear.',
+    effects: [{
+      type: NOISE_REDUCTION_EFFECT_TYPE,
+      version: NOISE_REDUCTION_EFFECT_VERSION,
+      enabled: true,
+      params: { ...DEFAULT_NOISE_REDUCTION_PARAMS, amount: 65, smoothingMs: 90 },
+    }],
   },
   {
     id: 'music',

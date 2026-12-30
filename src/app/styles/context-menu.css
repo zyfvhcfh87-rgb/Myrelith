@@ -9,7 +9,7 @@
   margin: 0;
   padding: 6px;
   overflow: auto;
-  color: var(--text-primary, #f5f2eb);
+  color: var(--menu-text);
   background:
     linear-gradient(145deg, rgb(37 35 42 / 98%), rgb(24 23 28 / 98%));
   border: 1px solid rgb(255 255 255 / 13%);
@@ -17,7 +17,7 @@
   box-shadow:
     0 18px 48px rgb(0 0 0 / 48%),
     0 2px 8px rgb(0 0 0 / 36%);
-  z-index: 1000;
+  z-index: var(--layer-popover);
 }
 
 .editor-context-menu[popover]::backdrop {
@@ -50,19 +50,19 @@
 
 .editor-context-menu-item:hover,
 .editor-context-menu-item:focus-visible {
-  color: #fff;
+  color: var(--text-on-accent);
   background: rgb(255 255 255 / 10%);
   outline: 1px solid rgb(255 255 255 / 14%);
   outline-offset: -1px;
 }
 
 .editor-context-menu-item[data-danger='true'] {
-  color: #ffaaa0;
+  color: var(--menu-danger);
 }
 
 .editor-context-menu-item[data-danger='true']:hover,
 .editor-context-menu-item[data-danger='true']:focus-visible {
-  color: #ffd2cc;
+  color: var(--menu-danger-hover);
   background: rgb(185 56 48 / 23%);
   outline-color: rgb(255 124 111 / 28%);
 }

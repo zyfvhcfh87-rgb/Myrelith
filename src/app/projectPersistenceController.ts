@@ -16,13 +16,20 @@ import {
 } from '../domain/projectFile'
 import { useDocumentStore } from '../state/documentStore'
 import { useMediaStore } from '../state/mediaStore'
-import { useProjectSessionStore } from '../state/projectSessionStore'
+import { useProjectSessionStore, type RecoveryOwnership } from '../state/projectSessionStore'
 import {
   LOCAL_PROJECT_RECORD_VERSION,
+  RecoveryChangedError,
   localProjectStorage,
   type LocalProjectFileHandle,
 } from './localProjectStorage'
 import { legacyLocalProjectBindingId } from './localProjectProvenance'
+import {
+  browserProjectTabDeps,
+  coordinateProjectTabs,
+  type ProjectTabCoordination,
+  type ProjectTabDeps,
+} from './projectTabCoordination'
 
 export const LIVE_SAVE_DELAY_MS = 800
 export const RECOVERY_SAVE_DELAY_MS = 500
@@ -43,6 +50,7 @@ export interface ProjectWritableFileHandle {
 export interface ProjectRecoverySnapshot {
   journalId: string
   snapshotId: string
+  expectedSnapshotId: string | null
   documentId: string
   projectName: string
   projectFileName: string | null
@@ -61,6 +69,7 @@ export interface RecentProjectBookmark {
 }
 
 export interface ProjectPersistenceDeps {
+  tabs?: ProjectTabDeps
   supportsSavePicker(): boolean
   pickSaveFile(suggestedName: string): Promise<ProjectWritableFileHandle>
   download(serialized: string, fileName: string): void
@@ -72,7 +81,8 @@ export interface ProjectPersistenceDeps {
   createRecoveryJournalId(): string
   createRecoverySnapshotId(): string
   appendRecoverySnapshot(snapshot: ProjectRecoverySnapshot): Promise<void>
-  deleteRecoveryJournal(journalId: string): Promise<void>
+  latestRecoverySnapshotId?(journalId: string): Promise<string | null>
+  deleteRecoveryJournal(journalId: string, expectedSnapshotId: string): Promise<void>
   rememberRecentProject(bookmark: RecentProjectBookmark): Promise<void>
 }
 
@@ -80,6 +90,7 @@ export interface ProjectPersistenceSession {
   fileName: string | null
   persisted: boolean
   recoveryJournalId?: string
+  recoverySnapshotId?: string
   recoveryCapturedAt?: number | null
   projectBindingId?: string
 }
@@ -124,6 +135,7 @@ function downloadProject(serialized: string, fileName: string): void {
 }
 
 const realDeps: ProjectPersistenceDeps = {
+  get tabs() { return browserProjectTabDeps() },
   supportsSavePicker: () => (
     typeof browserWindow().showSaveFilePicker === 'function'
   ),
@@ -152,8 +164,9 @@ const realDeps: ProjectPersistenceDeps = {
   appendRecoverySnapshot: async (snapshot) => {
     await localProjectStorage.appendRecoverySnapshot(snapshot)
   },
-  deleteRecoveryJournal: (journalId) => (
-    localProjectStorage.deleteRecoveryJournal(journalId)
+  latestRecoverySnapshotId: (journalId) => localProjectStorage.latestRecoverySnapshotId(journalId),
+  deleteRecoveryJournal: (journalId, expectedSnapshotId) => (
+    localProjectStorage.deleteRecoveryJournal(journalId, expectedSnapshotId)
   ),
   rememberRecentProject: async (bookmark) => {
     const { handle } = bookmark
@@ -215,11 +228,145 @@ export class ProjectPersistenceController {
   private recoveryFollowUp = false
   private recoveryRevision = 0
   private recoveryJournalId: string | null = null
+  private recoverySnapshotId: string | null = null
   private paused = false
   private projectBindingId: string | null = null
   private unsubscribeDocument: (() => void) | null = null
   private unsubscribeMedia: (() => void) | null = null
   private beforeUnloadAttached = false
+  private coordination: ProjectTabCoordination | null = null
+  private ownership: RecoveryOwnership = 'checking'
+  private activeDiscard: Promise<void> | null = null
+
+  private get canWrite(): boolean {
+    return this.ownership === 'owned'
+  }
+
+  private get canRecover(): boolean {
+    // Without a lock, setOwnership always isolates the session first.
+    return this.canWrite || this.ownership === 'unavailable'
+  }
+
+  private forkRecovery(): void {
+    this.recoveryJournalId = this.deps.createRecoveryJournalId()
+    this.recoverySnapshotId = null
+    this.recoveryRevision = this.persistedRevision
+    useProjectSessionStore.setState({ recoveryPhase: 'idle', lastRecoveryAt: null })
+  }
+
+  private coordinate(): void {
+    const tabs = this.deps.tabs
+    if (!tabs) {
+      this.setOwnership('unavailable')
+      return
+    }
+    this.coordination = coordinateProjectTabs(
+      useDocumentStore.getState().project.id,
+      (ownership, message) => {
+        if (!tabs.locks) {
+          // A channel can warn about a peer, but cannot establish exclusive
+          // access. Both peers can safely keep separate session journals.
+          if (this.ownership !== 'unavailable') this.setOwnership('unavailable')
+        } else if (ownership === 'owned' && this.recoverySnapshotId && this.recoveryJournalId) {
+          void this.verifyRecovery(this.recoveryJournalId, this.recoverySnapshotId)
+        } else {
+          this.setOwnership(ownership, message)
+        }
+      },
+      tabs,
+    )
+  }
+
+  private async verifyRecovery(journalId: string, snapshotId: string): Promise<void> {
+    // Home may have sat open while another editor advanced this journal.
+    // Keep ownership in 'checking' until we have read under the Web Lock.
+    const generation = this.generation
+    let current: string | null | undefined
+    try {
+      current = await this.deps.latestRecoverySnapshotId?.(journalId)
+    } catch {
+      // Unreadable state cannot authorize reusing or deleting a journal.
+    }
+    if (!this.active || this.generation !== generation) return
+    if (current !== snapshotId) this.forkRecovery()
+    this.setOwnership('owned')
+  }
+
+  private setOwnership(ownership: RecoveryOwnership, message?: string): void {
+    const previous = this.ownership
+    this.ownership = ownership
+    if (ownership === 'conflict') {
+      if (previous !== 'conflict') {
+        // A later handoff must never overwrite a recovered lineage or a file
+        // that the primary tab may have changed since we opened this project.
+        this.cancelTimers()
+        if (this.operation) this.finishCancelledOperation(this.operation)
+        this.handle = null
+        this.forkRecovery()
+      }
+      useProjectSessionStore.setState({
+        recoveryOwnership: ownership,
+        multiTabConflictMessage: message ?? (previous === 'conflict'
+          ? 'This project is still open in another tab.'
+          : 'This project is open in another tab.'),
+        liveSaveEnabled: false,
+        lastRecoveryAt: null,
+      })
+      return
+    }
+    if (ownership === 'unavailable' && this.recoverySnapshotId) this.forkRecovery()
+    useProjectSessionStore.setState({
+      recoveryOwnership: ownership,
+      multiTabConflictMessage: null,
+      liveSaveEnabled: this.canWrite && this.handle !== null,
+    })
+    this.schedulePendingWrites()
+  }
+
+  takeOverRecoveryOwnership(): void {
+    if (this.active && !this.paused && this.ownership === 'conflict') {
+      this.coordination?.retry()
+    }
+  }
+
+  private cancelTimers(): void {
+    if (this.timer !== null) this.deps.clearTimer(this.timer)
+    this.timer = null
+    if (this.recoveryTimer !== null) this.deps.clearTimer(this.recoveryTimer)
+    this.recoveryTimer = null
+  }
+
+  private releaseOwnership(): void {
+    this.cancelTimers()
+    this.handle = null
+    this.ownership = 'checking'
+    const writes = [this.activeWrite, this.activeRecoveryWrite, this.activeDiscard]
+    this.coordination?.dispose(writes.some(Boolean) ? Promise.allSettled(writes) : undefined)
+    this.coordination = null
+  }
+
+  // beforeunload can be cancelled by the user. Only pagehide confirms exit.
+  private readonly onPageHide = (): void => {
+    this.releaseOwnership()
+    // A grant or write finishing after suspension cannot re-adopt its file.
+    this.generation++
+    this.operation = null
+    // An in-flight append can commit after this generation stops observing
+    // completions. Never resume with its pre-write snapshot as our head.
+    if (this.activeRecoveryWrite) this.forkRecovery()
+    this.recoveryFollowUp = false
+    useProjectSessionStore.setState({
+      savePhase: 'idle',
+      recoveryPhase: 'idle',
+      recoveryOwnership: 'checking',
+      multiTabConflictMessage: null,
+      liveSaveEnabled: false,
+    })
+  }
+
+  private readonly onPageShow = (): void => {
+    if (this.active && this.ownership === 'checking' && !this.coordination) this.coordinate()
+  }
 
   private readonly beforeUnloadHandler = (event: BeforeUnloadEvent): void => {
     event.preventDefault()
@@ -235,11 +382,15 @@ export class ProjectPersistenceController {
     this.active = true
     this.revision = 0
     this.persistedRevision = session.persisted ? 0 : -1
-    this.recoveryRevision = session.persisted || session.recoveryCapturedAt
-      ? 0
-      : -1
-    this.recoveryJournalId = session.recoveryJournalId
-      ?? this.deps.createRecoveryJournalId()
+    if (session.recoveryJournalId && session.recoverySnapshotId) {
+      this.recoveryJournalId = session.recoveryJournalId
+      this.recoverySnapshotId = session.recoverySnapshotId
+      this.recoveryRevision = 0
+    } else {
+      this.recoveryJournalId = this.deps.createRecoveryJournalId()
+      this.recoverySnapshotId = null
+      this.recoveryRevision = this.persistedRevision
+    }
     this.projectBindingId = session.projectBindingId
       ?? legacyLocalProjectBindingId(useDocumentStore.getState().project.id)
     this.recoveryFollowUp = false
@@ -260,21 +411,31 @@ export class ProjectPersistenceController {
       liveSaveEnabled: false,
       lastSavedAt: null,
       saveError: null,
+      recoveryOwnership: 'checking',
+      multiTabConflictMessage: null,
       recoveryPhase: 'idle',
       lastRecoveryAt: session.recoveryCapturedAt ?? null,
       recoveryError: null,
     })
     this.syncBeforeUnload(hasUnsavedChanges)
-    if (this.recoveryRevision < this.revision) this.scheduleRecovery()
+    window.addEventListener('pagehide', this.onPageHide)
+    window.addEventListener('pageshow', this.onPageShow)
+    this.coordinate()
   }
 
   suspendSession(): void {
     this.generation++
     this.active = false
-    if (this.timer !== null) this.deps.clearTimer(this.timer)
-    this.timer = null
-    if (this.recoveryTimer !== null) this.deps.clearTimer(this.recoveryTimer)
-    this.recoveryTimer = null
+    if (this.unsubscribeDocument) {
+      window.removeEventListener('pagehide', this.onPageHide)
+      window.removeEventListener('pageshow', this.onPageShow)
+      this.releaseOwnership()
+      useProjectSessionStore.setState({
+        recoveryOwnership: 'unavailable',
+        multiTabConflictMessage: null,
+        liveSaveEnabled: false,
+      })
+    }
     this.unsubscribeDocument?.()
     this.unsubscribeDocument = null
     this.unsubscribeMedia?.()
@@ -282,6 +443,7 @@ export class ProjectPersistenceController {
     this.handle = null
     this.operation = null
     this.recoveryJournalId = null
+    this.recoverySnapshotId = null
     this.projectBindingId = null
     // Follow-up belongs to the session that requested it. A still-running
     // write from this now-abandoned generation cannot consume the next
@@ -302,10 +464,7 @@ export class ProjectPersistenceController {
       return
     }
     this.paused = true
-    if (this.timer !== null) this.deps.clearTimer(this.timer)
-    this.timer = null
-    if (this.recoveryTimer !== null) this.deps.clearTimer(this.recoveryTimer)
-    this.recoveryTimer = null
+    this.cancelTimers()
     const activeWrite = this.activeWrite
     const activeRecoveryWrite = this.activeRecoveryWrite
     if (this.operation && !activeWrite) {
@@ -323,6 +482,10 @@ export class ProjectPersistenceController {
   resumeSession(): void {
     if (!this.active || !this.paused) return
     this.paused = false
+    this.schedulePendingWrites()
+  }
+
+  private schedulePendingWrites(): void {
     if (
       useProjectSessionStore.getState().hasUnsavedChanges
       && this.handle
@@ -334,10 +497,31 @@ export class ProjectPersistenceController {
     if (this.revision !== this.recoveryRevision) this.scheduleRecovery()
   }
 
+  private async deleteCurrentRecovery(journalId: string): Promise<void> {
+    const expected = this.recoverySnapshotId
+    if (!expected) return
+    const generation = this.generation
+    const discard = this.deps.deleteRecoveryJournal(journalId, expected)
+    this.activeDiscard = discard
+    try {
+      await discard
+      if (this.generation === generation && this.recoverySnapshotId === expected) {
+        this.recoverySnapshotId = null
+      }
+    } catch (cause) {
+      if (!(cause instanceof RecoveryChangedError)) throw cause
+      // Another generation owns the journal. Leave it intact and let the
+      // current file save or intentional exit finish normally.
+      if (this.generation === generation && this.recoveryJournalId === journalId) this.forkRecovery()
+    } finally {
+      if (this.activeDiscard === discard) this.activeDiscard = null
+    }
+  }
+
   /** Remove this editing lineage only after any in-flight recovery write ends. */
   async discardRecovery(): Promise<void> {
     const journalId = this.recoveryJournalId
-    if (!journalId) return
+    if (!journalId || !this.canRecover) return
     const pending = this.activeRecoveryWrite
     if (pending) {
       try {
@@ -346,9 +530,9 @@ export class ProjectPersistenceController {
         // Deleting the journal is still the useful intentional-discard action.
       }
     }
-    if (journalId !== this.recoveryJournalId) return
-    await this.deps.deleteRecoveryJournal(journalId)
-    if (journalId !== this.recoveryJournalId) return
+    if (journalId !== this.recoveryJournalId || !this.canRecover) return
+    await this.deleteCurrentRecovery(journalId)
+    if (journalId !== this.recoveryJournalId || !this.canRecover) return
     // Caller owns when this is safe. Leave only discards after teardown
     // succeeds; if this session is later resumed, keep dirty work eligible
     // for a fresh recovery write.
@@ -364,7 +548,7 @@ export class ProjectPersistenceController {
 
   async save(): Promise<ProjectSaveResult> {
     if (!this.active) return this.inactiveResult()
-    if (!this.handle) return this.saveAs()
+    if (!this.handle || !this.canWrite) return this.saveAs()
     const operation = this.beginOperation('current')
     if (!operation) return this.busyResult()
     return this.trackWrite(this.writeToHandle(operation, this.handle, false))
@@ -375,7 +559,9 @@ export class ProjectPersistenceController {
     const operation = this.beginOperation('save-as')
     if (!operation) return this.busyResult()
 
-    if (!this.deps.supportsSavePicker()) {
+    // While another tab owns the project, Save As can still download a
+    // separate copy without acquiring a writable handle or clearing recovery.
+    if (!this.canWrite || !this.deps.supportsSavePicker()) {
       return this.downloadFallback(operation)
     }
 
@@ -392,6 +578,10 @@ export class ProjectPersistenceController {
       return this.failOperation(operation, cause)
     }
     if (!this.operationIsCurrent(operation)) return { status: 'cancelled' }
+    if (!this.canWrite) {
+      this.finishCancelledOperation(operation)
+      return { status: 'cancelled' }
+    }
     return this.trackWrite(this.writeToHandle(operation, target, true))
   }
 
@@ -467,7 +657,7 @@ export class ProjectPersistenceController {
       return {
         status: 'saved',
         fileName: target.name,
-        liveSaveEnabled: true,
+        liveSaveEnabled: this.canWrite && this.handle !== null,
       }
     } catch (cause) {
       if (writable?.abort) {
@@ -484,13 +674,15 @@ export class ProjectPersistenceController {
   private downloadFallback(operation: SaveOperation): ProjectSaveResult {
     try {
       const snapshot = this.capture()
-      const fileName = this.suggestedFileName()
+      const fileName = this.canWrite || !this.deps.supportsSavePicker()
+        ? this.suggestedFileName()
+        : projectFileName(`${snapshot.projectName} copy`)
       this.deps.download(snapshot.serialized, fileName)
       this.completeDownloadCopy(operation, fileName)
       return {
         status: 'downloaded',
         fileName,
-        liveSaveEnabled: this.handle !== null,
+        liveSaveEnabled: this.canWrite && this.handle !== null,
       }
     } catch (cause) {
       return this.failOperation(operation, cause)
@@ -508,7 +700,7 @@ export class ProjectPersistenceController {
       activeProjectFileName: fileName,
       hasUnsavedChanges,
       savePhase: 'idle',
-      liveSaveEnabled: this.handle !== null,
+      liveSaveEnabled: this.canWrite && this.handle !== null,
       lastSavedAt: this.deps.now(),
       saveError: null,
     })
@@ -529,7 +721,7 @@ export class ProjectPersistenceController {
       activeProjectFileName: fileName,
       hasUnsavedChanges,
       savePhase: 'idle',
-      liveSaveEnabled: this.handle !== null,
+      liveSaveEnabled: this.canWrite && this.handle !== null,
       lastSavedAt: this.deps.now(),
       saveError: null,
     })
@@ -560,7 +752,7 @@ export class ProjectPersistenceController {
     operation: SaveOperation,
   ): Promise<void> {
     const journalId = this.recoveryJournalId
-    if (!journalId) return
+    if (!journalId || !this.canWrite) return
     const pendingRecovery = this.activeRecoveryWrite
     // Only the current generation can still write this journal. Waiting on a
     // replaced session's write keeps this session's recovery timer armed, so
@@ -578,6 +770,7 @@ export class ProjectPersistenceController {
     }
     if (
       !this.operationIsCurrent(operation)
+      || !this.canWrite
       || this.recoveryJournalId !== journalId
       || this.revision !== snapshot.revision
     ) {
@@ -591,7 +784,7 @@ export class ProjectPersistenceController {
       this.recoveryTimer = null
     }
     try {
-      await this.deps.deleteRecoveryJournal(journalId)
+      await this.deleteCurrentRecovery(journalId)
       if (!this.operationIsCurrent(operation)) return
       this.recoveryRevision = snapshot.revision
       useProjectSessionStore.setState({
@@ -668,7 +861,7 @@ export class ProjectPersistenceController {
   }
 
   private scheduleLiveSave(): void {
-    if (!this.active || !this.handle || this.paused) return
+    if (!this.active || !this.handle || this.paused || !this.canWrite) return
     if (this.timer !== null) this.deps.clearTimer(this.timer)
     this.timer = this.deps.setTimer(() => {
       this.timer = null
@@ -677,7 +870,7 @@ export class ProjectPersistenceController {
   }
 
   private scheduleRecovery(): void {
-    if (!this.active || !this.recoveryJournalId || this.paused) return
+    if (!this.active || !this.recoveryJournalId || this.paused || !this.canRecover) return
     if (this.recoveryTimer !== null) {
       this.deps.clearTimer(this.recoveryTimer)
     }
@@ -689,7 +882,10 @@ export class ProjectPersistenceController {
 
   private async runRecoverySave(): Promise<void> {
     const journalId = this.recoveryJournalId
-    if (!this.active || !journalId || this.paused) return
+    if (!this.active || !journalId || this.paused || !this.canRecover) return
+    // A save that is clearing the old head schedules any newer edit when
+    // deletion finishes. Appending now would race the generation check.
+    if (this.activeDiscard && this.operation) return
     const generation = this.generation
     if (
       this.activeRecoveryWrite
@@ -701,8 +897,20 @@ export class ProjectPersistenceController {
 
     this.recoveryFollowUp = false
     let snapshot: CapturedProjectSnapshot
+    let input: ProjectRecoverySnapshot
     try {
       snapshot = this.capture()
+      input = {
+        journalId,
+        snapshotId: this.deps.createRecoverySnapshotId(),
+        expectedSnapshotId: this.recoverySnapshotId,
+        documentId: snapshot.documentId,
+        projectName: snapshot.projectName,
+        projectFileName: useProjectSessionStore.getState().activeProjectFileName,
+        capturedAt: this.deps.now(),
+        serializedProject: snapshot.serialized,
+        projectBindingId: this.requireProjectBindingId(),
+      }
     } catch (cause) {
       if (
         this.active
@@ -720,18 +928,7 @@ export class ProjectPersistenceController {
       recoveryPhase: 'saving',
       recoveryError: null,
     })
-    const write = Promise.resolve().then(() => (
-      this.deps.appendRecoverySnapshot({
-        journalId,
-        snapshotId: this.deps.createRecoverySnapshotId(),
-        documentId: snapshot.documentId,
-        projectName: snapshot.projectName,
-        projectFileName: useProjectSessionStore.getState().activeProjectFileName,
-        capturedAt: this.deps.now(),
-        serializedProject: snapshot.serialized,
-        projectBindingId: this.requireProjectBindingId(),
-      })
-    ))
+    const write = Promise.resolve().then(() => this.deps.appendRecoverySnapshot(input))
     this.activeRecoveryWrite = write
     this.activeRecoveryWriteGeneration = generation
     let succeeded = false
@@ -744,6 +941,7 @@ export class ProjectPersistenceController {
         && generation === this.generation
         && journalId === this.recoveryJournalId
       ) {
+        this.recoverySnapshotId = input.snapshotId
         this.recoveryRevision = snapshot.revision
         useProjectSessionStore.setState({
           recoveryPhase: 'idle',
@@ -757,6 +955,11 @@ export class ProjectPersistenceController {
         && generation === this.generation
         && journalId === this.recoveryJournalId
       ) {
+        if (cause instanceof RecoveryChangedError) {
+          this.forkRecovery()
+          this.scheduleRecovery()
+          return
+        }
         useProjectSessionStore.setState({
           recoveryPhase: 'error',
           recoveryError: `Could not update the recovery copy: ${errorMessage(cause)}`,
@@ -789,7 +992,7 @@ export class ProjectPersistenceController {
 
   private async runLiveSave(): Promise<void> {
     const target = this.handle
-    if (!this.active || !target || this.paused) return
+    if (!this.active || !target || this.paused || !this.canWrite) return
     const operation = this.beginOperation('live')
     if (!operation) return
     await this.trackWrite(this.writeToHandle(operation, target, false))
@@ -842,6 +1045,10 @@ export function resumeProjectPersistenceSession(): void {
 
 export function discardProjectRecoverySession(): Promise<void> {
   return controller.discardRecovery()
+}
+
+export function takeOverProjectRecoveryOwnership(): void {
+  controller.takeOverRecoveryOwnership()
 }
 
 export function saveActiveProject(): Promise<ProjectSaveResult> {

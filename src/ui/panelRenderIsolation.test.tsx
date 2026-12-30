@@ -35,17 +35,15 @@ import Inspector from './Inspector'
 import MulticamControls from './MulticamControls'
 import SequenceControls from './SequenceControls'
 
-// The Inspector shell renders its audio-effect cards directly and unmemoized,
-// so counting them observes every shell re-render without touching internals.
+// The header is shared across tabs. Count its renders independently of the active controls.
 const shell = vi.hoisted(() => ({ renders: 0 }))
-vi.mock('./AudioEffectStackInspector', async (importOriginal) => {
+vi.mock('./inspector/LinkSelectionControls', async (importOriginal) => {
   const { createElement } = await import('react')
-  const actual = await importOriginal<typeof import('./AudioEffectStackInspector')>()
-  const Real = actual.default
+  const actual = await importOriginal<typeof import('./inspector/LinkSelectionControls')>()
   return {
-    default: (props: Parameters<typeof Real>[0]) => {
+    default: () => {
       shell.renders++
-      return createElement(Real, props)
+      return createElement(actual.default)
     },
   }
 })
@@ -154,6 +152,80 @@ describe('GATE: playhead render isolation for always-mounted panels', () => {
     expect(Object.fromEntries(
       Object.entries(renders).map(([id, spy]) => [id, spy.mock.calls.length]),
     )).toEqual(before)
+  })
+
+  test.each(['video', 'audio'] as const)('static %s Inspector has zero playback commits, even with timing expanded', (kind) => {
+    const clip = { ...animatedClip(), animation: undefined }
+    const doc = docWithClip(clip)
+    doc.tracks[0].kind = kind
+    resetDocumentStoreForTest(doc)
+    useTransportStore.getState().setSelectedClip(clip.id)
+    const renders = vi.fn()
+    render(<Profiler id="inspector" onRender={renders}><Inspector /></Profiler>)
+    expect(screen.getByTestId(kind === 'video' ? 'inspector-x' : 'inspector-volume')).toBeEnabled()
+    renders.mockClear()
+    movePlayhead(1, 2, 3)
+    expect(renders).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Timing & Attributes' }))
+    act(() => useTransportStore.getState().setIsPlaying(true))
+    renders.mockClear()
+    movePlayhead(4, 5, 6, 39, 40, 41)
+    expect(renders).not.toHaveBeenCalled()
+    act(() => useTransportStore.getState().setIsPlaying(false))
+    expect(screen.getByRole('combobox', { name: 'Speed at playhead' })).toBeDisabled()
+    movePlayhead(8)
+    expect(screen.getByRole('combobox', { name: 'Speed at playhead' })).toBeEnabled()
+  })
+
+  test('animation editors unmount on exit and leave no playback renders on Video or Effects', async () => {
+    const clip = { ...animatedClip(), animation: undefined }
+    resetDocumentStoreForTest(docWithClip(clip))
+    useTransportStore.getState().setSelectedClip(clip.id)
+    const renders = vi.fn()
+    render(<Profiler id="inspector" onRender={renders}><Inspector /></Profiler>)
+    for (const next of ['Video', 'Effects']) {
+      fireEvent.click(screen.getByRole('tab', { name: 'Animation' }))
+      const tracking = await screen.findByRole('button', { name: 'Pick point' })
+      expect(tracking).toBeVisible()
+      act(() => useTransportStore.getState().setIsPlaying(true))
+      renders.mockClear()
+      movePlayhead(1, 2, 3)
+      expect(renders).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('tab', { name: next }))
+      expect(tracking).not.toBeInTheDocument()
+      expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(1)
+      renders.mockClear()
+      movePlayhead(4, 5, 6)
+      expect(renders).not.toHaveBeenCalled()
+      act(() => useTransportStore.getState().setIsPlaying(false))
+    }
+  })
+
+  test('animated audio follows the playhead only while its controls are mounted', () => {
+    const clip = animatedClip()
+    clip.animation = { tracks: [{
+      property: 'volume',
+      keyframes: [
+        { frame: 0, value: 0, easing: { type: 'linear' } },
+        { frame: 10, value: 1, easing: { type: 'linear' } },
+      ],
+    }] }
+    const doc = docWithClip(clip)
+    doc.tracks[0].kind = 'audio'
+    resetDocumentStoreForTest(doc)
+    useTransportStore.getState().setSelectedClip(clip.id)
+    useTransportStore.getState().setIsPlaying(true)
+    const renders = vi.fn()
+    render(<Profiler id="inspector" onRender={renders}><Inspector /></Profiler>)
+    movePlayhead(5)
+    expect(screen.getByTestId('inspector-volume')).toHaveValue(0.5)
+    fireEvent.click(screen.getByRole('tab', { name: 'Bus' }))
+    renders.mockClear()
+    movePlayhead(6, 7, 8)
+    expect(renders).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))
+    expect(screen.getByTestId('inspector-volume')).toHaveValue(0.8)
   })
 
   test('a selected video clip re-renders only its playhead-bound sections', () => {

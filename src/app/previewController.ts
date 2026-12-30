@@ -41,7 +41,7 @@ import {
   type PresentationReason,
   type PresentationViewport,
 } from '../domain/presentationProfile'
-import type { AssetId, FrameRate, MediaAsset, TimelineDoc } from '../domain/schema'
+import type { AssetId, MediaAsset, TimelineDoc } from '../domain/schema'
 import {
   replaceProjectSequence,
   type SequenceProject,
@@ -127,7 +127,6 @@ export interface BridgeLike {
   openAsset(
     assetId: AssetId,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ): Promise<void>
@@ -868,12 +867,10 @@ async function loadOneVideoAsset(
       : null
     proxySelected = proxy !== null
     let blob: Blob
-    let rate: FrameRate
     let budget: LocalDecoderBudget
     let runtimeToken: object
     if (proxy) {
       blob = proxy.blob
-      rate = proxy.entry.frameRate
       budget = mediaAssetDecoderBudget({
         size: proxy.entry.byteSize,
         durationMicroseconds: proxy.entry.durationMicroseconds,
@@ -890,7 +887,6 @@ async function loadOneVideoAsset(
       if (!guard || guard.objectUrl !== asset.objectUrl) return
       blob = await deps.fetchBlob(asset.objectUrl)
       if (!asset.frameRate) throw new Error(`"${asset.fileName}": missing frame rate`)
-      rate = asset.frameRate
       budget = mediaAssetDecoderBudget(asset, blob.size)
       runtimeToken = guard
     }
@@ -899,7 +895,7 @@ async function loadOneVideoAsset(
     }
     failureReason = 'decode-failed'
     failureTrackKind = 'video'
-    await bridge.openAsset(assetId, blob, rate, budget, runtimeToken)
+    await bridge.openAsset(assetId, blob, budget, runtimeToken)
   } catch (e) {
     if (state.bridge !== bridge || state.assetStates.get(assetId) !== pipelineState) {
       return

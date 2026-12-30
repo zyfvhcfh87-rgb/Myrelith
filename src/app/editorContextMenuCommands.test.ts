@@ -203,15 +203,9 @@ describe('editor context menu commands', () => {
       audioChannels: 2,
       decoderConfigB64: null,
     }
-    useMediaStore.setState({
-      descriptors: new Map(),
-      assets: new Map([
-        ['asset-left', existing],
-        ['asset-right', { ...existing, id: 'asset-right', fileName: 'right.mp4' }],
-      ]),
-      visuals: new Map(),
-      compatibility: new Map(),
-    })
+    useMediaStore.getState().addAsset(existing)
+    useMediaStore.getState().addAsset({ ...existing, id: 'asset-right', fileName: 'right.mp4', objectUrl: 'blob:right' })
+    useMediaStore.getState().disconnectAsset(existing.id)
     const seam = target({ kind: 'clip', clipId: 'left', frame: 20 })
     expect(resolvedItem(seam, 'clip.roll-right').disabledReason).toBeNull()
     expect(executeEditorContextMenuItem(seam, 'clip.roll-right').executed).toBe(true)

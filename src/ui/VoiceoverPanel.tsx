@@ -7,6 +7,7 @@
  * The panel never subscribes to the playhead (render-isolation invariant):
  * the take starts at the playhead read inside the Record click.
  */
+import { requestConfirm } from '../app/confirmDialogController'
 import { useEffect, useId, useState } from 'react'
 import { Stop } from '@phosphor-icons/react'
 import { formatTimecode } from '../domain/time'
@@ -125,8 +126,13 @@ function DraftRow({ draft, busy }: { draft: VoiceoverDraftClassification; busy: 
           <button type="button" className="voiceover-button" disabled={busy}
             onClick={() => void recoverVoiceoverDraft(draft.id)}>Recover</button>
           <button type="button" className="voiceover-button voiceover-danger" disabled={busy}
-            onClick={() => {
-              if (window.confirm('Delete this unsaved recording draft? This cannot be undone.')) {
+            onClick={async () => {
+              if (await requestConfirm({
+                title: 'Delete unsaved recording draft?',
+                message: 'Delete this unsaved recording draft? This cannot be undone.',
+                confirmLabel: 'Delete draft',
+                tone: 'danger',
+              })) {
                 void discardVoiceoverDraft(draft.id)
               }
             }}>Delete</button>
@@ -135,8 +141,13 @@ function DraftRow({ draft, busy }: { draft: VoiceoverDraftClassification; busy: 
         <span className="voiceover-draft-actions">
           <button type="button" className="voiceover-button voiceover-danger" disabled={busy}
             title="Only allowed when no clip, undo step, or other project still uses it"
-            onClick={() => {
-              if (window.confirm('Delete this recording file from browser storage? Its media will go offline in this project.')) {
+            onClick={async () => {
+              if (await requestConfirm({
+                title: 'Delete recording file?',
+                message: 'Delete this recording file from browser storage? Its media will go offline in this project.',
+                confirmLabel: 'Delete file',
+                tone: 'danger',
+              })) {
                 void removeVoiceoverOriginal(draft.assetIds[0]!)
               }
             }}>Delete file</button>

@@ -37,11 +37,13 @@ export interface MediaPoolViewPreference {
 
 export interface PreferencesState {
   defaultStillImageDurationMicroseconds: number
+  followPlayhead: boolean
   /** Persistent user intent; Alt temporarily bypasses it during an edit. */
   snappingEnabled: boolean
   exportSelection: Readonly<ExportSelectionPreference>
   mediaPoolView: Readonly<MediaPoolViewPreference>
   setDefaultStillImageDurationMicroseconds(value: number): void
+  setFollowPlayhead(value: boolean): void
   setSnappingEnabled(value: boolean): void
   setExportSelection(value: ExportSelectionPreference): void
   setMediaPoolView(value: MediaPoolViewPreference): void
@@ -103,6 +105,7 @@ export const INITIAL_PREFERENCES_STATE = Object.freeze({
   defaultStillImageDurationMicroseconds:
     DEFAULT_STILL_IMAGE_DURATION_MICROSECONDS,
   snappingEnabled: true,
+  followPlayhead: true,
   exportSelection: INITIAL_EXPORT_SELECTION,
   mediaPoolView: INITIAL_MEDIA_POOL_VIEW_PREFERENCE,
 })
@@ -152,6 +155,9 @@ export const usePreferencesStore = create<PreferencesState>()((set) => ({
     set((state) => state.defaultStillImageDurationMicroseconds === value
       ? state
       : { defaultStillImageDurationMicroseconds: value })
+  },
+  setFollowPlayhead: (followPlayhead) => {
+    if (typeof followPlayhead === 'boolean') set({ followPlayhead })
   },
   setSnappingEnabled: (value) => {
     if (typeof value !== 'boolean') return

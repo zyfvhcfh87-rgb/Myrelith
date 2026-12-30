@@ -2,7 +2,7 @@
 
 Shared live-playback and export mix contract. Issue #189 owns clip
 automation, the track/master mixer, versioned audio-effect descriptors,
-shared EQ/compressor/limiter/noise-gate DSP, derived loudness, and built-in presets.
+shared EQ, dynamics and noise reduction DSP, derived loudness, and built-in presets.
 The stage order below does not change.
 
 ```
@@ -85,13 +85,27 @@ call the same `clipAudioGainsAtLocalFrame` helper.
   bounded JS stereo-block host; live track/master buses advertise it only
   when the actual AudioContext provides the processor stage. Inspector reads
   the app-owned projection and reports live and export readiness separately.
-- Version-1 types `builtin.eq`, `builtin.compressor`, `builtin.limiter`, and
-  `builtin.noise-gate` share one JS stereo block processor for live playback
+- Version-1 types `builtin.eq`, `builtin.compressor`, `builtin.limiter`,
+  `builtin.noise-gate` and `noise-reduction` share one JS stereo block processor for live playback
   and export. Ready
   stages run in authored order; missing capability / unknown / invalid
   entries stay preserved and bypassed.
 - Inspector cards expose bypass, reorder, reset, remove, and built-in
-  Voice / Music / Podcast presets. Reset is refused for unknown types.
+  Voice, Music, Podcast and Clean dialogue / room noise presets. Reset is
+  refused for unknown types.
+
+### Noise reduction
+
+A stereo-linked expander attenuates quiet bands independently. The input
+high-pass defaults to 80 Hz (20–300 Hz). Fourth-order Linkwitz-Riley splits
+at 250 Hz and 3.5 kHz feed three peak detectors. A smooth knee spans half
+to twice the amplitude threshold (default −42 dB, range −72 to −12 dB).
+Gain opens in 0.3 ms and recovers toward the floor with the selected
+smoothing time (default 60 ms, range 10–250 ms). Amount ranges from 0 to
+100%, with 50% giving up to 12 dB attenuation and 100% giving 24 dB.
+Zero bypasses the whole stage, including the high-pass. Filters and detector
+state persist across blocks and reset with the chain. This local effect
+does not learn a noise profile or isolate voices from loud competing sounds.
 
 ## Loudness (derived)
 

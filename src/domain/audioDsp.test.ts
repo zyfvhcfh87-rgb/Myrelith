@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   createAudioEffectChainFromReady,
   processAudioBufferWithChain,
@@ -7,6 +7,7 @@ import {
   createCompressorEffect,
   createLimiterEffect,
   createNoiseGateEffect,
+  createNoiseReductionEffect,
   createParametricEqEffect,
   DEFAULT_EQ_PARAMS,
 } from './audioEffectStack'
@@ -28,6 +29,47 @@ function rms(samples: Float32Array, start: number): number {
 }
 
 describe('audio DSP processors', () => {
+  test.each([44_100, 48_000, 96_000])('nine +24 dB four-band EQs cannot poison noise reduction at %i Hz', (rate) => {
+    const effects = Array.from({ length: 9 }, (_, i) => {
+      const eq = createParametricEqEffect('eq-' + i)
+      for (let band = 1; band <= 4; band++) {
+        eq.params[`band${band}Type`] = 'peak'
+        eq.params[`band${band}Freq`] = 1_000
+        eq.params[`band${band}Q`] = 1
+        eq.params[`band${band}Gain`] = 24
+      }
+      return eq
+    })
+    effects.push(createNoiseReductionEffect('clean'))
+    const chain = createAudioEffectChainFromReady(effects, rate)
+    const left = Float32Array.from({ length: 8192 }, (_, i) => Math.sin(2 * Math.PI * 1000 * i / rate))
+    const right = new Float32Array(left.length)
+    expect(chain.process(left, right)).toBe(false)
+    expect(left.every(Number.isFinite) && right.every(Number.isFinite)).toBe(true)
+    // The following healthy block must sound exactly like a fresh chain.
+    const probe = Float32Array.of(0.001, 0, 0, 0)
+    const expected = probe.slice()
+    createAudioEffectChainFromReady(effects, rate).process(new Float32Array(4), expected)
+    expect(chain.process(new Float32Array(4), probe)).toBe(true)
+    expect(probe).toEqual(expected)
+    expect(probe.some((sample) => sample !== 0)).toBe(true)
+  })
+
+  test('irregular blocks use offsets without making per-block subarray views', () => {
+    const effects = [createNoiseReductionEffect('clean'), createLimiterEffect('limit')]
+    const left = sine(1031, 1500), right = sine(1031, 240)
+    const expectedLeft = left.slice(), expectedRight = right.slice()
+    createAudioEffectChainFromReady(effects, SAMPLE_RATE).process(expectedLeft, expectedRight)
+    const leftView = vi.spyOn(left, 'subarray'), rightView = vi.spyOn(right, 'subarray')
+    processAudioBufferWithChain(left, right, createAudioEffectChainFromReady(effects, SAMPLE_RATE), 137)
+    expect(leftView).not.toHaveBeenCalled()
+    expect(rightView).not.toHaveBeenCalled()
+    leftView.mockRestore()
+    rightView.mockRestore()
+    expect(left).toEqual(expectedLeft)
+    expect(right).toEqual(expectedRight)
+  })
+
   test('default EQ and compressor chains are exact identity', () => {
     const left = sine(128, 440)
     const right = sine(128, 440, 0.5)

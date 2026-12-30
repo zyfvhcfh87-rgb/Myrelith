@@ -1,8 +1,9 @@
 /** Resource-free title paint intent shared by preview, workers and finite export. */
+import { freeze } from 'immer'
 import type { Clip, TextProps } from './schema'
 import type { VideoCompositionPlan } from './videoCompositionPlan'
-import { readTitleElement, resolveTitleFont, type TitleDefinition, type TitleElement, type TitleShapeElementV1, type TitleTextElementV1 } from './titleElements'
-import { isImmutableTitleDefinition, readTitleDefinitionCached } from './titleDefinitionCache'
+import { parsedSupportedTitleElement, readTitleElement, resolveTitleFont, type TitleDefinition, type TitleElement, type TitleShapeElementV1, type TitleTextElementV1 } from './titleElements'
+import { isImmutableTitleDefinition, matchesTitleSnapshot, readTitleDefinitionCached } from './titleDefinitionCache'
 import { resolveScalarAnimationProperty, resolveTitleElementAnimation, scalarAnimationValueError } from './animationPropertyCatalog'
 import { titleEffectAnimationParameterSpec } from './titleEffectAnimation'
 import { keyframesValidationError } from './scalarAnimation'
@@ -22,6 +23,7 @@ export interface TitleComposition {
   readonly notices: readonly TitleCompositionNotice[]
 }
 interface PreparedTitle {
+  readonly snapshot?: TitleDefinition
   readonly elements: readonly TitleElement[]
   readonly elementIds: ReadonlySet<string>
   readonly notices: readonly TitleCompositionNotice[]
@@ -32,16 +34,25 @@ function prepareTitle(title: TitleDefinition): PreparedTitle {
   if (definition.status !== 'supported') return { elements: [], elementIds: new Set(), notices: [{
     kind: 'unavailable', elementId: null, name: 'Title', detail: definition.reason,
   }] }
+  // Future elements may alias the caller's opaque data. Only current elements
+  // are defensive copies that we can freeze without changing the source.
+  const snapshot = !isImmutableTitleDefinition(title) && definition.title.elements.every(parsedSupportedTitleElement)
+    ? freeze(definition.title, true) : undefined
   const elements: TitleElement[] = []
   const notices: TitleCompositionNotice[] = []
   for (const intent of definition.title.elements) {
     if (!intent.enabled) continue
+    const element = parsedSupportedTitleElement(intent)
+    if (element) {
+      elements.push(element)
+      continue
+    }
     const parsed = readTitleElement(intent)
     if (parsed.status !== 'supported') {
       notices.push({ kind: 'unavailable', elementId: intent.id, name: intent.name, detail: parsed.reason })
     } else elements.push(parsed.element)
   }
-  return { elements, elementIds: new Set(definition.title.elements.map((element) => element.id)), notices }
+  return { snapshot, elements, elementIds: new Set(definition.title.elements.map((element) => element.id)), notices }
 }
 
 /** Retained unavailable lanes never silently become an exportable static title. */
@@ -86,9 +97,10 @@ export function createTitleCompositionPlanner() {
     plan(clip: Clip, timelineFrame: number): TitleComposition {
       if (clip.title === undefined) return { elements: [], notices: [] }
       let title = prepared.get(clip.title)
-      if (!title) {
+      if (!title || (title.snapshot && !matchesTitleSnapshot(clip.title, title.snapshot))) {
         title = prepareTitle(clip.title)
-        if (isImmutableTitleDefinition(clip.title)) prepared.set(clip.title, title)
+        if (title.snapshot || isImmutableTitleDefinition(clip.title)) prepared.set(clip.title, title)
+        else prepared.delete(clip.title)
       }
       const notices = [...title.notices, ...unavailableTitleAnimation(clip, title)]
       const elements: TitlePaintElement[] = []

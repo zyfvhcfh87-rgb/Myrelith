@@ -12,6 +12,8 @@ import type {
 import {
   createCrossfadeAudioWindowIndex,
   createCrossfadePlanResolver,
+  createCrossfadeGeometryResolver,
+  resolveCrossfadeGeometry,
   crossfadeFrameGroupAt,
   evaluateCrossfadeDraft,
   evaluateCrossfadeUpdate,
@@ -150,6 +152,36 @@ function visualFixture(durationFrames = 7) {
 }
 
 describe('canonical crossfade planner', () => {
+  test.each(['dip-to-black', 'dip-to-white'] as const)('%s uses only visible video intervals and keeps audio handles independent', (type) => {
+    const from = clip('out', 'a', 0, 60, 0)
+    const to = clip('in', 'b', 60, 60, 0)
+    const seam = { ...transition('dip', from.id, to.id, 3, false), type }
+    const project = doc([track('V1', 'video', [from, to], [seam])])
+    const bounds = catalog([['a', exact([0, 2_000_000])], ['b', exact([0, 2_000_000])]])
+    for (const duration of [1, 3, 4, 119, 120]) {
+      seam.durationFrames = duration
+      const result = resolveCrossfadePlan(project, 'V1', seam.id, bounds)
+      if (result.status !== 'available') throw new Error(result.reason)
+      expect(result.plan.maximumDurationFrames).toBe(120)
+      for (let frame = result.plan.startFrame; frame < result.plan.endFrame; frame++) {
+        for (const leg of crossfadeFrameGroupAt(result.plan, frame)!.requests) {
+          if (leg.weight > 0) expect(leg.sourceFrame).toBe(frame % 60)
+        }
+      }
+    }
+    expect(evaluateCrossfadeUpdate(project, 'V1', seam.id, 3, bounds, seam.audio, 'crossfade'))
+      .toMatchObject({ status: 'unavailable', maximumDurationFrames: 0 })
+    seam.durationFrames = 3
+    seam.audio.enabled = true
+    from.linkGroupId = 'outgoing'
+    to.linkGroupId = 'incoming'
+    project.tracks.push(track('A1', 'audio', [{ ...from, id: 'ao' }, { ...to, id: 'ai' }]))
+    const linked = catalog(['a', 'b'].map((id) => [id, exact([0, 2_000_000], [0, 2_000_000])]))
+    expect(resolveCrossfadePlan(project, 'V1', seam.id, linked)).toMatchObject({
+      status: 'available', plan: { audio: { status: 'unavailable', reason: 'duration-exceeds-audio-capacity' } },
+    })
+  })
+
   test('derives the odd maximum and exact grouped requests without endpoint freezing', () => {
     const fixture = visualFixture(7)
     const resolved = resolveCrossfadePlan(
@@ -457,30 +489,35 @@ describe('canonical crossfade planner', () => {
     )).toEqual([29_999, 29_999])
   })
 
-  test('resolves unique aligned linked-audio partners into the same plan', () => {
-    const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
-    const to = clip('video-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
-    const audioFrom = clip('audio-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
-    const audioTo = clip('audio-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
-    const dissolve = transition('av', from.id, to.id, 5)
-    const project = doc([
-      track('V1', 'video', [from, to], [dissolve]),
-      track('A1', 'audio', [audioFrom, audioTo]),
-    ])
-    const bounds = catalog([
-      ['asset-a', exact([0, 10_000_000], [0, 10_000_000])],
-      ['asset-b', exact([0, 10_000_000], [0, 10_000_000])],
-    ])
-    const resolved = resolveCrossfadePlan(project, 'V1', dissolve.id, bounds)
-    expect(resolved.status).toBe('available')
-    if (resolved.status !== 'available') return
-    expect(resolved.plan.audio).toMatchObject({
-      status: 'available',
-      curve: 'equal-power',
-      from: { trackId: 'A1', clip: { id: audioFrom.id }, sourceFrameAtCut: 20 },
-      to: { trackId: 'A1', clip: { id: audioTo.id }, sourceFrameAtCut: 30 },
-    })
-  })
+  test.each(['crossfade', 'dip-to-black', 'dip-to-white', 'wipe-left', 'wipe-right', 'slide-left', 'slide-right'] as const)(
+    'resolves identical linked audio for %s', (type) => {
+      const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
+      const to = clip('video-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
+      const audioFrom = clip('audio-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
+      const audioTo = clip('audio-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
+      const dissolve = transition('av', from.id, to.id, 5)
+      dissolve.type = type
+      const project = doc([
+        track('V1', 'video', [from, to], [dissolve]),
+        track('A1', 'audio', [audioFrom, audioTo]),
+      ])
+      const bounds = catalog([
+        ['asset-a', exact([0, 10_000_000], [0, 10_000_000])],
+        ['asset-b', exact([0, 10_000_000], [0, 10_000_000])],
+      ])
+      const resolved = resolveCrossfadePlan(project, 'V1', dissolve.id, bounds)
+      expect(resolved.status).toBe('available')
+      if (resolved.status !== 'available') return
+      expect(resolved.plan.audio).toMatchObject({
+        status: 'available',
+        curve: 'equal-power',
+        from: { trackId: 'A1', clip: { id: audioFrom.id }, sourceFrameAtCut: 20 },
+        to: { trackId: 'A1', clip: { id: audioTo.id }, sourceFrameAtCut: 30 },
+      })
+      expect(evaluateCrossfadeUpdate(project, 'V1', dissolve.id, 5, bounds, { enabled: true, curve: 'linear' }))
+        .toMatchObject({ status: 'available', plan: { transition: { type }, audio: { ...resolved.plan.audio, curve: 'linear' } } })
+    },
+  )
 
   test('makes stretched linked audio available to the crossfade plan', () => {
     const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
@@ -1012,4 +1049,24 @@ describe('per-document crossfade plan resolver', () => {
       'unavailable/duration-exceeds-video-capacity',
     ]) expect(statuses.get(key) ?? 0, key).toBeGreaterThan(0)
   })
+})
+
+test('indexed geometry matches standalone validation without rescanning clips per seam', () => {
+  const clips = Array.from({ length: 200 }, (_, i) => clip(String(i), 'asset', i * 10, 10, 20))
+  clips.push({ ...clips[0] })
+  let reads = 0
+  const indexed = createCrossfadeGeometryResolver(track('V1', 'video', new Proxy(clips, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+      return Reflect.get(target, key, receiver)
+    },
+  })))
+  const original = track('V1', 'video', clips)
+  for (let i = 0; i < clips.length; i++) {
+    const seam = transition('fade', String(i), String(i + 1), i % 3 ? 4 : 30)
+    expect(indexed(seam)).toEqual(resolveCrossfadeGeometry(original, seam))
+  }
+  expect(indexed(transition('ambiguous', '0', '1', 4))).toBeNull()
+  expect(indexed(transition('skipped', '1', '3', 4))).toBeNull()
+  expect(reads).toBe(clips.length)
 })

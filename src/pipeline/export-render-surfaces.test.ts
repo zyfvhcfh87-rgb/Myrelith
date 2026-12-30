@@ -75,6 +75,31 @@ describe('export render surfaces', () => {
     expect(canvases[0]).toMatchObject({ width: 1, height: 1 })
   })
 
+  test.each(['leg allocation', 'leg context', 'group allocation', 'group context', 'null context'])(
+    'shrinks every partially acquired scratch canvas after %s failure and can retry', (failure) => {
+      vi.stubGlobal('OffscreenCanvas', FakeCanvas)
+      const surfaces = createExportRenderSurfaces(doc(), { alpha: false, label: 'export' })
+      const cause = new Error(failure)
+      class FaultyCanvas extends FakeCanvas {
+        constructor(width: number, height: number) {
+          const role = canvases.length === 1 ? 'leg' : 'group'
+          if (failure === role + ' allocation') throw cause
+          super(width, height)
+          if (failure === role + ' context') this.getContext.mockImplementation(() => { throw cause })
+          if (role === 'group' && failure === 'null context') this.getContext.mockReturnValue(null)
+        }
+      }
+      vi.stubGlobal('OffscreenCanvas', FaultyCanvas)
+      expect(() => surfaces.transitionSurfaceProvider.get()).toThrow(failure === 'null context' ? /transition 2D contexts/ : cause)
+      expect(canvases).toHaveLength(failure === 'leg allocation' ? 1 : ['leg context', 'group allocation'].includes(failure) ? 2 : 3)
+      for (const canvas of canvases.slice(1)) expect(canvas).toMatchObject({ width: 0, height: 0 })
+      vi.stubGlobal('OffscreenCanvas', FakeCanvas)
+      const retry = surfaces.transitionSurfaceProvider.get()
+      expect(retry.group.canvas).toMatchObject({ width: 16, height: 9 })
+      surfaces.release()
+    },
+  )
+
   test('requires OffscreenCanvas', () => {
     vi.stubGlobal('OffscreenCanvas', undefined)
     expect(() => createExportRenderSurfaces(doc(), { alpha: false, label: 'export' }))

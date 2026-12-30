@@ -130,6 +130,8 @@ function setMultiSelection(selectedClipIds: readonly string[], primaryId?: strin
   })
 }
 
+const openTiming = () => fireEvent.click(screen.getByRole('button', { name: 'Timing & Attributes' }))
+
 const linkButton = () =>
   screen.getByRole('button', { name: 'Link selected audio and video clips' })
 const unlinkButton = () =>
@@ -154,7 +156,7 @@ afterEach(() => {
 describe('Inspector', () => {
   test('shows a hint without a selection, fields with one', () => {
     const { rerender } = render(<Inspector />)
-    expect(screen.getByText('select a clip to edit it')).toBeInTheDocument()
+    expect(screen.getByText('Select a clip to edit it')).toBeInTheDocument()
 
     fireEvent.pointerDown(document.body) // no-op; just anchor the rerender
     act(() => transport().setSelectedClip('clipA'))
@@ -167,10 +169,44 @@ describe('Inspector', () => {
     expect(screen.getByRole('combobox', { name: 'Blend mode' })).toHaveValue('normal')
   })
 
+  test('exposes only relevant tabs, with one mounted panel and roving keyboard focus', async () => {
+    const user = userEvent.setup()
+    render(<Inspector />)
+    expect(screen.queryByRole('heading', { name: 'Loudness' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Buses & Loudness' }))
+    expect(screen.getByRole('heading', { name: 'Loudness' })).toBeVisible()
+    act(() => transport().setSelectedClip('clipA'))
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Video', 'Effects', 'Animation', 'Bus'])
+    const video = screen.getByRole('tab', { name: 'Video' })
+    const bus = screen.getByRole('tab', { name: 'Bus' })
+    video.focus()
+    await user.keyboard('{ArrowLeft}')
+    expect(bus).toHaveFocus()
+    expect(bus).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('tabpanel', { name: 'Bus' })).toHaveAttribute('id', bus.getAttribute('aria-controls'))
+    expect(screen.getByText('Track and master video effects')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Master audio effects' })).toBeVisible()
+    expect(screen.queryByTestId('inspector-x')).toBeNull()
+    await user.keyboard('{Home}')
+    expect(video).toHaveFocus()
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(1)
+    expect(screen.queryByText('Track and master video effects')).toBeNull()
+    await user.keyboard('{End}')
+    expect(bus).toHaveFocus()
+    await user.keyboard('{ArrowRight}')
+    expect(video).toHaveFocus()
+    act(() => transport().setSelectedClip('clipD'))
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Audio', 'Bus'])
+    expect(screen.getByRole('tabpanel', { name: 'Audio' })).toBeVisible()
+    openTiming()
+    expect(screen.getByRole('combobox', { name: 'Whole clip speed' })).toBeEnabled()
+  })
+
   test('retimes a clip from the accessible Timing control and keeps undo exact', async () => {
     const user = userEvent.setup()
     transport().setSelectedClip('clipA')
     render(<Inspector />)
+    openTiming()
 
     const speed = screen.getByRole('combobox', { name: 'Whole clip speed' })
     expect(speed).toHaveValue('100')
@@ -196,6 +232,17 @@ describe('Inspector', () => {
     expect(clipA().timelineRange.durationFrames).toBe(100)
   })
 
+  test('a first speed boundary during playback uses the live frame', () => {
+    transport().setSelectedClip('clipA')
+    transport().setIsPlaying(true)
+    render(<Inspector />)
+    openTiming()
+    act(() => transport().setPlayheadFrame(32))
+    fireEvent.click(screen.getByRole('button', { name: 'Add boundary at playhead' }))
+    expect(sourceTimeSpeedPointsAtClip(clipA().sourceTimeMap!).map((point) => point.frame))
+      .toEqual([0, 32])
+  })
+
   test('creates a bounded held speed section from two playhead-local changes', async () => {
     const user = userEvent.setup()
     act(() => {
@@ -206,6 +253,7 @@ describe('Inspector', () => {
       transport().setPlayheadFrame(20)
     })
     const { rerender } = render(<Inspector />)
+    openTiming()
 
     const speedAtPlayhead = screen.getByRole('combobox', { name: 'Speed at playhead' })
     await user.selectOptions(speedAtPlayhead, '50')
@@ -240,6 +288,7 @@ describe('Inspector', () => {
       transport().setPlayheadFrame(20)
     })
     const { rerender } = render(<Inspector />)
+    openTiming()
 
     let speedAtPlayhead = screen.getByRole('combobox', { name: 'Speed at playhead' })
     expect(within(speedAtPlayhead).getByRole('option', { name: '0% (Freeze)' }))
@@ -264,6 +313,22 @@ describe('Inspector', () => {
     ])
   })
 
+  test('switching clips clears ramp feedback and keeps the Timing controls open on the same tab', () => {
+    transport().setSelectedClip('clipA')
+    transport().setPlayheadFrame(40)
+    render(<Inspector />)
+    openTiming()
+    fireEvent.click(screen.getByRole('button', { name: 'Add boundary at playhead' }))
+    expect(screen.getByText(/Speed point at frame 40 updated/)).toBeVisible()
+    act(() => {
+      transport().setSelectedClip('clipB')
+      transport().setPlayheadFrame(105)
+    })
+    expect(screen.getByRole('tab', { name: 'Video' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(/Playhead: clip frame 5\./)).toBeVisible()
+    expect(screen.queryByText(/Speed point at frame 40 updated/)).toBeNull()
+  })
+
   test('authors an accessible bounded ramp and freeze with exact undo', async () => {
     const user = userEvent.setup()
     act(() => {
@@ -271,6 +336,7 @@ describe('Inspector', () => {
       transport().setPlayheadFrame(40)
     })
     render(<Inspector />)
+    openTiming()
 
     await user.click(screen.getByRole('button', { name: 'Add boundary at playhead' }))
     expect(screen.getByRole('img', { name: 'Speed ramp with 2 points' }))
@@ -315,6 +381,7 @@ describe('Inspector', () => {
       transport().setSelectedClip('clipA')
     })
     const { unmount } = render(<Inspector />)
+    openTiming()
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Whole clip speed' }), '50')
     expect(screen.getByRole('combobox', { name: 'Whole clip speed' })).toHaveValue('100')
@@ -327,6 +394,7 @@ describe('Inspector', () => {
       transport().setSelectedClip('clipV')
     })
     render(<Inspector />)
+    openTiming()
     expect(screen.getByText(/The 2 linked clips change together/)).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Whole clip speed' }), '200')
     expect(doc().doc.tracks[0].clips[0].timelineRange.durationFrames).toBe(25)
@@ -443,7 +511,7 @@ describe('Inspector', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset video transform' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset video opacity' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Crop' }))
+    fireEvent.click(screen.getByText('Crop & Lens'))
     fireEvent.click(screen.getByRole('button', { name: 'Reset video crop' }))
     expect(clipA()).toMatchObject({
       transform: {
@@ -480,7 +548,7 @@ describe('Inspector', () => {
       },
     })
     render(<Inspector />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Crop' }))
+    fireEvent.click(screen.getByText('Crop & Lens'))
 
     fireEvent.click(screen.getByTestId('inspector-lens-enabled'))
     expect(clipA().lensCorrection).toMatchObject({ version: 1, k1: 0 })
@@ -505,6 +573,32 @@ describe('Inspector', () => {
     expect(clipA().lensCorrection ?? null).toBeNull()
   })
 
+  test('explains unavailable worker lens correction and leaves the off switch usable', () => {
+    transport().setSelectedClip('clipA')
+    render(<Inspector />)
+    fireEvent.click(screen.getByText('Crop & Lens'))
+    const toggle = screen.getByTestId('inspector-lens-enabled')
+    fireEvent.click(toggle)
+    act(() => usePreviewStatusStore.setState({
+      rendererCapabilities: {
+        canvasFilter: true,
+        canvasPixelAccess: true,
+        lensRemap: {
+          status: 'unavailable',
+          backendVersion: 'webgl2-rgba8-manual-bilinear-v1',
+          maximumTextureSize: null,
+          reason: 'WebGL2 is unavailable.',
+        },
+      },
+    }))
+    const guidance = screen.getByTestId('inspector-lens-capability')
+    expect(guidance).toHaveAttribute('role', 'status')
+    expect(guidance).toHaveTextContent(/Manual lens correction is unavailable.*editing.*CPU.*WebGL2/)
+    expect(clipA().lensCorrection).toMatchObject({ version: 1 })
+    fireEvent.click(toggle)
+    expect(clipA().lensCorrection ?? null).toBeNull()
+  })
+
   test('preserves future lens intent and exposes no editable fallback', () => {
     const fixture = makeDoc()
     fixture.tracks[0].clips[0].lensCorrection = {
@@ -514,7 +608,7 @@ describe('Inspector', () => {
     doc().setDoc(fixture)
     transport().setSelectedClip('clipA')
     render(<Inspector />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Crop' }))
+    fireEvent.click(screen.getByText('Crop & Lens'))
 
     expect(screen.getByTestId('inspector-lens-unsupported')).toHaveTextContent(
       /version 2 is preserved but unsupported/i,
@@ -613,10 +707,14 @@ describe('Inspector', () => {
     render(<Inspector />)
 
     expect(screen.getByText('Video · clipV.mp4')).toBeInTheDocument()
-    expect(screen.getByText('Audio · clipLinkedA.mp4')).toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Video', 'Audio', 'Effects', 'Animation', 'Bus'])
+    expect(screen.queryByTestId('inspector-volume')).toBeNull()
     expect(screen.getByTestId('inspector-x')).toBeEnabled()
-    expect(screen.getByTestId('inspector-volume')).toBeEnabled()
     expect(screen.getByTestId('inspector-crop-top-slider')).toBeEnabled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))
+    expect(screen.getByText('Audio · clipLinkedA.mp4')).toBeInTheDocument()
+    expect(screen.queryByTestId('inspector-x')).toBeNull()
+    expect(screen.getByTestId('inspector-volume')).toBeEnabled()
     expect(screen.getByTestId('inspector-fade-out')).toBeEnabled()
   })
 
@@ -724,7 +822,7 @@ describe('Inspector', () => {
 
     act(() => transport().setSelectedClip('gone'))
     rerender(<Inspector />)
-    expect(screen.getByText('select a clip to edit it')).toBeInTheDocument()
+    expect(screen.getByText('Select a clip to edit it')).toBeInTheDocument()
   })
 
   test('authors an ordered effect stack through keyboard-accessible controls', async () => {
@@ -735,9 +833,8 @@ describe('Inspector', () => {
     transport().setSelectedClip('clipA')
     render(<Inspector />)
 
-    const transformTab = screen.getByRole('tab', { name: 'Transform' })
-    transformTab.focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}')
+    screen.getByRole('tab', { name: 'Video' }).focus()
+    await user.keyboard('{ArrowRight}')
     const effectsTab = screen.getByRole('tab', { name: 'Effects' })
     expect(effectsTab).toHaveFocus()
     expect(effectsTab).toHaveAttribute('aria-selected', 'true')
@@ -843,10 +940,12 @@ describe('Inspector', () => {
     await user.click(screen.getByRole('button', { name: 'Open Left (%) animation' }))
     expect(doc().project).toBe(beforeAnimation)
     expect(useTransportStore.getState().animationFocusedLane).toMatchObject({ kind: 'effect', effectId: mask.id, parameter: 'x' })
-    const releaseAnimation = animationEditorController.init()
-    try {
-      expect(animationEditorController.setKey(useTransportStore.getState().animationFocusedLane!, 10, 0.25)).toBeNull()
-    } finally { releaseAnimation() }
+    act(() => {
+      const releaseAnimation = animationEditorController.init()
+      try {
+        expect(animationEditorController.setKey(useTransportStore.getState().animationFocusedLane!, 10, 0.25)).toBeNull()
+      } finally { releaseAnimation() }
+    })
     expect(clipA().animation?.effectTracks?.[0]).toMatchObject({
       effectId: mask.id,
       parameter: 'x',
@@ -1357,6 +1456,23 @@ describe('manual A/V link controls (Issue 12 Slice 6)', () => {
     ))
     expect(clipAAudio()?.audioEffects?.[0].enabled).toBe(false)
     uuid.mockRestore()
+  })
+
+  test('discovers the noise reduction controls, supports bounded edits, reset and the dialogue preset', () => {
+    transport().setSelectedClip('clipD')
+    render(<Inspector />)
+    const master = within(screen.getByRole('heading', { name: 'Master audio effects' }).closest('section')!)
+    fireEvent.click(master.getByRole('button', { name: 'Add noise reduction' }))
+    const effect = () => doc().doc.masterAudio!.audioEffects![0]
+    const amount = master.getByRole('spinbutton', { name: 'Amount (%)' })
+    expect(amount).toHaveValue(50)
+    fireEvent.change(amount, { target: { value: '81' } })
+    fireEvent.keyDown(amount, { key: 'Enter' })
+    expect(effect().params.amount).toBe(81)
+    fireEvent.click(master.getByRole('button', { name: 'Reset Noise reduction' }))
+    expect(effect().params.amount).toBe(50)
+    fireEvent.click(master.getByRole('button', { name: 'Clean dialogue / room noise preset' }))
+    expect(effect()).toMatchObject({ type: 'noise-reduction', params: { amount: 65, smoothingMs: 90 } })
   })
 
   test('applies a Voice preset and shows derived loudness controls', async () => {

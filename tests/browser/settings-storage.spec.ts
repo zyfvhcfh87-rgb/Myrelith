@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+
+test('settings loads on demand and nested cleanup returns focus without leaking shortcuts', async ({ page }) => {
+  const issues: string[] = []
+  page.on('pageerror', error => issues.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') issues.push(message.text()) })
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('SettingsStorageDialog.tsx')) requests.push(request.url())
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start a new project' }).click()
+  await page.getByRole('button', { name: 'Create project', exact: true }).click()
+  const button = page.getByRole('button', { name: 'Tools', exact: true })
+  await expect(button).toBeVisible()
+  await expect(page.getByText('Recovery copy updated', { exact: true })).toBeVisible()
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  expect(requests).toEqual([])
+  await button.click()
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings, Shortcuts & Storage' })
+  await expect(settings.getByRole('tab', { name: 'Preferences & App' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  const search = settings.getByRole('searchbox')
+  await search.fill('undo')
+  await expect(settings.getByText('Undo', { exact: true })).toBeVisible()
+  await page.keyboard.press('Control+K')
+  await expect(page.getByRole('dialog', { name: 'Find a command' })).toHaveCount(0)
+  await settings.getByRole('tab', { name: 'Storage & Capabilities' }).click()
+  await expect(settings.getByText('Browser estimate', { exact: true })).toBeVisible()
+  const clear = settings.getByRole('button', { name: 'Clear analysis caches' })
+  await clear.click()
+  const confirm = page.getByRole('alertdialog')
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(confirm.getByRole('button', { name: 'Clear analysis caches' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(clear).toBeFocused()
+  await clear.click()
+  await confirm.getByRole('button', { name: 'Clear analysis caches' }).click()
+  await expect(settings.getByText('Cleanup complete.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(button).toBeFocused()
+  expect(issues).toEqual([])
+})

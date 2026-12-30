@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { freeze } from 'immer'
 import { foundationProject, scalarKey } from '../test/animationFoundationFixtures'
 import { certifyProjectCropAnimation } from './projectCropAnimation'
@@ -33,6 +33,8 @@ describe('crop snapshot ownership and held tails', () => {
   })
 
   test('key removal preserves explicit version metadata and unavailable adjustment values stay inert', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const animation = { tracks: [{ property: 'opacity', propertyVersion: 7, keyframes: [scalarKey(0, 25), scalarKey(10, 30)] }], effectTracks: [] }
     expect(removeAnimationKeyframe(animation, 'opacity', 0)?.tracks[0].propertyVersion).toBe(7)
     const doc = foundationProject().sequences[0]
@@ -42,5 +44,8 @@ describe('crop snapshot ownership and held tails', () => {
     doc.tracks[0].adjustments = [item]
     expect(resolveAdjustmentAtFrame(item, 0).opacity).toBe(1)
     expect(setAdjustmentOpacityKeyframe(doc, item.id, { frame: 1, value: 0.5, easing: { type: 'linear' } })).toBe(doc)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[adjustment-items] setAdjustmentOpacityKeyframe rejected: opacity property version is unavailable',
+    )
   })
 })

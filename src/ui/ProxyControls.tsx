@@ -1,3 +1,5 @@
+import { errorMessage } from '../domain/errors'
+import { requestAlert, requestConfirm } from '../app/confirmDialogController'
 import { useState } from 'react'
 import {
   cancelProxyGeneration,
@@ -37,12 +39,21 @@ export function ProxyStorageSummary() {
         <button
           type="button"
           disabled={clearing}
-          onClick={() => {
-            if (!window.confirm('Clear all disposable editing proxies? Projects and original media are not affected.')) {
-              return
-            }
+          onClick={async () => {
+            if (!await requestConfirm({
+              title: 'Clear editing proxies?',
+              message: 'Clear all disposable editing proxies? Projects and original media are not affected.',
+              confirmLabel: 'Clear proxies',
+              tone: 'danger',
+            })) return
             setClearing(true)
-            void clearAllProxies().finally(() => setClearing(false))
+            try {
+              await clearAllProxies()
+            } catch (cause) {
+              await requestAlert({ title: 'Could not clear proxies', message: errorMessage(cause) })
+            } finally {
+              setClearing(false)
+            }
           }}
         >
           {clearing ? 'Clearing…' : 'Clear proxies'}

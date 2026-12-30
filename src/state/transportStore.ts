@@ -64,6 +64,8 @@ export type PresetZoomMode = Exclude<ZoomMode, 'custom'>
 
 /** What kind of edit an in-flight edge/body gesture previews. */
 export type EditPreviewKind =
+  | 'fade-in'
+  | 'fade-out'
   | 'trim-start'
   | 'trim-end'
   | 'ripple-start'
@@ -191,6 +193,8 @@ export interface TransportState {
   playheadFrame: number
   /** True while the playback engine is running (Phase 2 drives this). */
   isPlaying: boolean
+  loopPlayback: boolean
+  setLoopPlayback(value: boolean): void
   /** True while the user is dragging the playhead/a scrub gesture is live. */
   isScrubbing: boolean
   /** Timeline zoom in pixels per frame (> 0). UI tunes the default later. */
@@ -373,6 +377,7 @@ const EMPTY_SELECTED_CLIP_IDS: readonly ClipId[] = Object.freeze([])
 export const INITIAL_TRANSPORT_STATE = Object.freeze({
   playheadFrame: 0,
   isPlaying: false,
+  loopPlayback: false,
   isScrubbing: false,
   zoom: 1,
   zoomMode: 'custom' as ZoomMode,
@@ -488,6 +493,7 @@ export const useTransportStore = create<TransportState>()((set) => ({
 
   setPlayheadFrame: (frame) =>
     set({ playheadFrame: Math.max(0, Math.round(frame)) }),
+  setLoopPlayback: (loopPlayback) => set({ loopPlayback }),
   setIsPlaying: (isPlaying) => set({ isPlaying }),
   setIsScrubbing: (isScrubbing) => set({ isScrubbing }),
   setZoom: (zoom) =>

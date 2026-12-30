@@ -4797,7 +4797,7 @@ acceptance claims.
   H.264/AAC fixture, author 100% / 50% / 100% sections at clip frames 0, 60,
   and 180, verify linked timing and the video-only lane at Detail Zoom, compare
   directly with the supplied Resolve reference, and observe no console warnings
-  or errors. `design-qa.md` records `final result: passed`.
+  or errors. [design-qa.md](archive/design-qa.md) records `final result: passed`.
 
 ## Milestone 5 Part 10a.5 / issue #119 - ship bounded manual lens correction
 

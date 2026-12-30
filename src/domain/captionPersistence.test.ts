@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { freeze } from 'immer'
+import * as captions from './captions'
 import { createProjectFileSnapshot, parseProjectFile, serializeProjectFile, CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
 import { captionProjectIntentError } from './captionIntentBudget'
 import { mergeCaptionWithNext, splitCaptionItem, updateCaptionItem } from './captions'
@@ -70,5 +72,39 @@ describe('schema24 caption persistence', () => {
     const orphan = captionIntentProject()
     delete orphan.sequences[0].captionTracks![0].origin
     expect(() => createProjectFileSnapshot(orphan, [])).toThrow(/requires/)
+  })
+})
+
+describe('caption edit budget reuse', () => {
+  it('validates 2,000 frozen cues once across non-caption edits and rechecks every replacement', () => {
+    const project = captionIntentProject()
+    const root = project.sequences[0]
+    const tracks = root.captionTracks!
+    tracks[0].items = Array.from({ length: 2_000 }, (_, i) => ({
+      id: 'cue-' + i, text: 'Caption', range: { startFrame: i, durationFrames: 1 },
+    }))
+    freeze(tracks, true)
+    const validate = vi.spyOn(captions, 'captionTracksValidationError')
+    const admitted = (captionTracks = tracks) =>
+      sequenceProjectWithinEditBudget({ ...project, sequences: [{ ...root, name: 'Renamed', captionTracks }] })
+    try {
+      for (let i = 0; i < 10; i++) expect(admitted()).toBe(true)
+      expect(validate).toHaveBeenCalledTimes(1)
+      expect(admitted([...tracks])).toBe(true)
+      expect(admitted([{ ...tracks[0], items: [{ ...tracks[0].items[0], text: '' }] }])).toBe(false)
+      expect(validate).toHaveBeenCalledTimes(3)
+    } finally { validate.mockRestore() }
+  })
+
+  it('never trusts a frozen array with mutable nested timing or style', () => {
+    const project = captionIntentProject()
+    const tracks = project.sequences[0].captionTracks!
+    Object.freeze(tracks)
+    expect(sequenceProjectWithinEditBudget(project)).toBe(true)
+    tracks[0].items[0].range.durationFrames = 0
+    expect(sequenceProjectWithinEditBudget(project)).toBe(false)
+    tracks[0].items[0].range.durationFrames = 25
+    tracks[0].items[0].style = { version: 1, params: { bold: 'yes' } }
+    expect(sequenceProjectWithinEditBudget(project)).toBe(false)
   })
 })

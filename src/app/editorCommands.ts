@@ -9,7 +9,8 @@
  */
 
 import type { Clip, TimelineDoc } from '../domain/schema'
-import { docDurationFrames, findClip, trackOfClip } from '../domain/selectors'
+import { deleteClipsDisabledReason } from '../domain/operations'
+import { docDurationFrames } from '../domain/selectors'
 import {
   createDefaultTimelineMarker,
   createTimelineMarkerId,
@@ -36,7 +37,10 @@ import {
   resetSession,
   stepShuttle,
 } from './sourceMonitorPlaybackController'
-import { stepFrame, togglePlayback } from './transportController'
+import { saveActiveProject, saveActiveProjectAs } from './projectPersistenceController'
+import { copySelectedClips, placeClips } from './clipClipboardController'
+import { usePreferencesStore } from '../state/preferencesStore'
+import { pause, seekToFrame, stepFrame, stepProgramShuttle, togglePlayback } from './transportController'
 import {
   executeFocusedClearIn,
   executeFocusedClearOut,
@@ -47,6 +51,23 @@ import {
 } from './sequenceEditController'
 
 export type EditorCommandId =
+  | 'project.save'
+  | 'project.save-as'
+  | 'timeline.copy-clips'
+  | 'timeline.paste-clips'
+  | 'timeline.duplicate-clips'
+  | 'timeline.delete'
+  | 'timeline.toggle-snapping'
+  | 'transport.step-back-5'
+  | 'transport.step-forward-5'
+  | 'transport.previous-edit-point'
+  | 'transport.next-edit-point'
+  | 'transport.toggle-loop'
+  | 'transport.jump-start'
+  | 'transport.jump-end'
+  | 'transport.shuttle-j'
+  | 'transport.shuttle-k'
+  | 'transport.shuttle-l'
   | 'history.undo'
   | 'history.redo'
   | 'tool.select'
@@ -91,6 +112,7 @@ export type EditorCommandId =
 
 export type EditorCommandScope = 'edit' | 'history'
 export type EditorCommandCategory =
+  | 'Project'
   | 'History'
   | 'Tools'
   | 'Timeline'
@@ -155,6 +177,85 @@ export const EDITOR_COMMAND_DEFINITIONS: readonly EditorCommandDefinition[] = [
     },
   },
   {
+    id: 'project.save', category: 'Project', label: 'Save project',
+    description: 'Save the active project.', keywords: [],
+    shortcut: { label: 'Ctrl/⌘+S', ariaKeyShortcuts: 'Control+S Meta+S' },
+  },
+  {
+    id: 'project.save-as', category: 'Project', label: 'Save project as',
+    description: 'Choose a file for the active project.', keywords: [],
+    shortcut: { label: 'Ctrl/⌘+Shift+S', ariaKeyShortcuts: 'Control+Shift+S Meta+Shift+S' },
+  },
+  {
+    id: 'timeline.copy-clips', category: 'Timeline', label: 'Copy clips',
+    description: 'Copy the selected clips and linked partners.', keywords: [],
+    shortcut: { label: 'Ctrl/⌘+C', ariaKeyShortcuts: 'Control+C Meta+C' },
+  },
+  {
+    id: 'timeline.paste-clips', category: 'Timeline', label: 'Paste clips',
+    description: 'Paste copied clips at the playhead.', keywords: [],
+    shortcut: { label: 'Ctrl/⌘+V', ariaKeyShortcuts: 'Control+V Meta+V' },
+  },
+  {
+    id: 'timeline.duplicate-clips', category: 'Timeline', label: 'Duplicate clips',
+    description: 'Duplicate selected clips after the selection.', keywords: [],
+    shortcut: { label: 'Ctrl/⌘+D', ariaKeyShortcuts: 'Control+D Meta+D' },
+  },
+  {
+    id: 'timeline.delete', category: 'Timeline', label: 'Delete selected clips',
+    description: 'Remove selected clips and linked partners, leaving gaps.', keywords: [],
+    shortcut: { label: 'Shift+Delete', ariaKeyShortcuts: 'Shift+Delete' },
+  },
+  {
+    id: 'timeline.toggle-snapping', category: 'Timeline', label: 'Toggle snapping',
+    description: 'Turn timeline snapping on or off.', keywords: [],
+    shortcut: { label: 'N', ariaKeyShortcuts: 'N' },
+  },
+  {
+    id: 'transport.step-back-5', category: 'Transport', label: 'Step back five frames',
+    description: 'Pause and step back five frames.', keywords: [],
+    shortcut: { label: 'Shift+←', ariaKeyShortcuts: 'Shift+ArrowLeft' },
+  },
+  {
+    id: 'transport.step-forward-5', category: 'Transport', label: 'Step forward five frames',
+    description: 'Pause and step forward five frames.', keywords: [],
+    shortcut: { label: 'Shift+→', ariaKeyShortcuts: 'Shift+ArrowRight' },
+  },
+  {
+    id: 'transport.previous-edit-point', category: 'Transport', label: 'Previous edit point',
+    description: 'Jump to the preceding timeline item boundary.', keywords: [],
+    shortcut: { label: '↑', ariaKeyShortcuts: 'ArrowUp' },
+  },
+  {
+    id: 'transport.next-edit-point', category: 'Transport', label: 'Next edit point',
+    description: 'Jump to the following timeline item boundary.', keywords: [],
+    shortcut: { label: '↓', ariaKeyShortcuts: 'ArrowDown' },
+  },
+  {
+    id: 'transport.toggle-loop', category: 'Transport', label: 'Loop playback',
+    description: 'Repeat the timeline range between marks or the entire sequence.', keywords: [],
+  },
+  {
+    id: 'transport.jump-start', category: 'Transport', label: 'Jump to Program start',
+    description: 'Pause and seek to the first timeline frame.', keywords: ['timeline'],
+  },
+  {
+    id: 'transport.jump-end', category: 'Transport', label: 'Jump to Program end',
+    description: 'Pause and seek to the last timeline frame.', keywords: ['timeline'],
+  },
+  {
+    id: 'transport.shuttle-j', category: 'Transport', label: 'Program shuttle reverse',
+    description: 'Shuttle backward at 1×, 2×, 4× or 8×.', keywords: [],
+  },
+  {
+    id: 'transport.shuttle-k', category: 'Transport', label: 'Program shuttle pause',
+    description: 'Pause Program playback.', keywords: [],
+  },
+  {
+    id: 'transport.shuttle-l', category: 'Transport', label: 'Program shuttle forward',
+    description: 'Play forward at 1×, 2×, 4× or 8×.', keywords: [],
+  },
+  {
     id: 'tool.select',
     category: 'Tools',
     label: 'Select tool',
@@ -206,7 +307,7 @@ export const EDITOR_COMMAND_DEFINITIONS: readonly EditorCommandDefinition[] = [
     id: 'timeline.ripple-delete',
     category: 'Timeline',
     label: 'Ripple delete selected clip',
-    description: 'Delete the primary selected clip and close the resulting gap.',
+    description: 'Delete selected clips and linked partners and close their gaps.',
     keywords: ['remove', 'selection', 'close gap'],
     shortcut: {
       label: 'Delete or Backspace',
@@ -363,6 +464,7 @@ export const EDITOR_COMMAND_DEFINITIONS: readonly EditorCommandDefinition[] = [
     label: 'Play/Pause',
     description: 'Toggle timeline playback from the current frame.',
     keywords: ['pause', 'preview', 'transport'],
+    shortcut: { label: 'Space', ariaKeyShortcuts: 'Space' },
   },
   {
     id: 'transport.next-frame',
@@ -471,13 +573,25 @@ export const EDITOR_SHORTCUT_BINDINGS: readonly EditorShortcutBinding[] = [
   { commandId: 'history.undo', scope: 'history', key: 'z', primary: true, shift: false },
   { commandId: 'history.redo', scope: 'history', key: 'z', primary: true, shift: true },
   { commandId: 'history.redo', scope: 'history', key: 'y', primary: true, shift: false },
+  { commandId: 'project.save', scope: 'edit', key: 's', primary: true, shift: false },
+  { commandId: 'project.save-as', scope: 'edit', key: 's', primary: true, shift: true },
+  { commandId: 'timeline.copy-clips', scope: 'edit', key: 'c', primary: true, shift: false },
+  { commandId: 'timeline.paste-clips', scope: 'edit', key: 'v', primary: true, shift: false },
+  { commandId: 'timeline.duplicate-clips', scope: 'edit', key: 'd', primary: true, shift: false },
+  { commandId: 'timeline.delete', scope: 'edit', key: 'delete', primary: false, shift: true },
+  { commandId: 'timeline.toggle-snapping', scope: 'edit', key: 'n', primary: false, shift: false },
+  { commandId: 'transport.step-back-5', scope: 'edit', key: 'arrowleft', primary: false, shift: true },
+  { commandId: 'transport.step-forward-5', scope: 'edit', key: 'arrowright', primary: false, shift: true },
+  { commandId: 'transport.previous-edit-point', scope: 'edit', key: 'arrowup', primary: false, shift: false },
+  { commandId: 'transport.next-edit-point', scope: 'edit', key: 'arrowdown', primary: false, shift: false },
+  { commandId: 'transport.toggle-playback', scope: 'edit', key: ' ', primary: false, shift: false },
   { commandId: 'tool.select', scope: 'edit', key: 'a', primary: false },
   { commandId: 'tool.razor', scope: 'edit', key: 'b', primary: false },
   { commandId: 'tool.trim', scope: 'edit', key: 't', primary: false },
   { commandId: 'tool.slip', scope: 'edit', key: 'y', primary: false },
   { commandId: 'tool.slide', scope: 'edit', key: 'u', primary: false },
   { commandId: 'timeline.split', scope: 'edit', key: 's', primary: false },
-  { commandId: 'timeline.ripple-delete', scope: 'edit', key: 'delete', primary: false },
+  { commandId: 'timeline.ripple-delete', scope: 'edit', key: 'delete', primary: false, shift: false },
   { commandId: 'timeline.ripple-delete', scope: 'edit', key: 'backspace', primary: false },
   { commandId: 'timeline.insert', scope: 'edit', key: ',', primary: false },
   { commandId: 'timeline.overwrite', scope: 'edit', key: '.', primary: false },
@@ -493,8 +607,8 @@ export const EDITOR_SHORTCUT_BINDINGS: readonly EditorShortcutBinding[] = [
   { commandId: 'marker.add', scope: 'edit', key: 'm', primary: false, shift: false },
   { commandId: 'marker.next', scope: 'edit', key: 'm', primary: false, shift: true },
   { commandId: 'marker.previous', scope: 'edit', key: 'm', primary: true, shift: true },
-  { commandId: 'transport.previous-frame', scope: 'edit', key: 'arrowleft', primary: false },
-  { commandId: 'transport.next-frame', scope: 'edit', key: 'arrowright', primary: false },
+  { commandId: 'transport.previous-frame', scope: 'edit', key: 'arrowleft', primary: false, shift: false },
+  { commandId: 'transport.next-frame', scope: 'edit', key: 'arrowright', primary: false, shift: false },
   { commandId: 'source.open', scope: 'edit', key: 'enter', primary: false, shift: true },
   { commandId: 'source.shuttle-j', scope: 'edit', key: 'j', primary: false, shift: false },
   { commandId: 'source.shuttle-k', scope: 'edit', key: 'k', primary: false, shift: false },
@@ -541,18 +655,6 @@ function canSplitAtPlayhead(doc: TimelineDoc, frame: number): boolean {
   ))
 }
 
-function rippleDeleteDisabledReason(doc: TimelineDoc, clipId: string | null): string | null {
-  if (!clipId) return 'Select a clip before ripple deleting.'
-  const clip = findClip(doc, clipId)
-  if (!clip) return 'The selected clip is no longer in the timeline.'
-  const track = trackOfClip(doc, clipId)
-  if (!track || track.locked) return 'Unlock the selected clip’s track first.'
-  if (!linkedMembersAreEditable(doc, clip)) {
-    return 'Unlock every track containing a linked clip first.'
-  }
-  return null
-}
-
 function commandDisabledReason(id: EditorCommandId): string | null {
   const session = useProjectSessionStore.getState()
   if (session.phase === 'closing') return 'Wait until the project finishes closing.'
@@ -578,8 +680,16 @@ function commandDisabledReason(id: EditorCommandId): string | null {
       return canSplitAtPlayhead(document.doc, transport.playheadFrame)
         ? null
         : 'Move the playhead inside an unlocked clip first.'
+    case 'timeline.copy-clips':
+    case 'timeline.duplicate-clips':
+      return transport.selectedClipIds.length ? null : 'Select clips first.'
+    case 'timeline.paste-clips':
+      return document.retainedClipData ? null : 'Copy clips first.'
+    case 'timeline.delete':
     case 'timeline.ripple-delete':
-      return rippleDeleteDisabledReason(document.doc, transport.selectedClipId)
+      if (!transport.selectedClipIds.length) return id === 'timeline.delete'
+        ? 'Select clips first.' : 'Select a clip before ripple deleting.'
+      return deleteClipsDisabledReason(document.doc, transport.selectedClipIds)
     case 'timeline.insert':
       return sequenceEditDisabledReason('insert')
     case 'timeline.overwrite':
@@ -658,7 +768,9 @@ function definitionFor(id: EditorCommandId): EditorCommandDefinition {
 export function resolveEditorCommand(id: EditorCommandId): ResolvedEditorCommand {
   const definition = definitionFor(id)
   const disabledReason = commandDisabledReason(id)
-  return { ...definition, enabled: disabledReason === null, disabledReason }
+  const shortcut = sourceFocused() ? definition.shortcut
+    : PROGRAM_COMMANDS[id] ? undefined : shortcutForCommand(id)
+  return { ...definition, shortcut, enabled: disabledReason === null, disabledReason }
 }
 
 export function resolveEditorCommands(): readonly ResolvedEditorCommand[] {
@@ -687,8 +799,30 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
     case 'timeline.split':
       document.splitClipAtPlayhead(transport.playheadFrame)
       break
+    case 'project.save':
+      void saveActiveProject()
+      break
+    case 'project.save-as':
+      void saveActiveProjectAs()
+      break
+    case 'timeline.toggle-snapping': {
+      const prefs = usePreferencesStore.getState()
+      prefs.setSnappingEnabled(!prefs.snappingEnabled)
+      break
+    }
+    case 'timeline.copy-clips':
+    case 'timeline.paste-clips':
+    case 'timeline.duplicate-clips': {
+      const reason = id === 'timeline.copy-clips' ? copySelectedClips()
+        : placeClips(id === 'timeline.duplicate-clips' ? transport.selectedClipIds : undefined)
+      return { executed: !reason, reason }
+    }
+    case 'timeline.delete':
     case 'timeline.ripple-delete':
-      document.rippleDelete(transport.selectedClipId!)
+      document.deleteClips(transport.selectedClipIds, id === 'timeline.ripple-delete')
+      if (useDocumentStore.getState().doc === document.doc) {
+        return { executed: false, reason: 'The selection cannot be deleted.' }
+      }
       break
     case 'timeline.insert':
       return executeSequenceEdit('insert')
@@ -729,7 +863,7 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
         transport.selectedMarkerId,
       )!
       transport.setSelectedMarker(marker.id)
-      transport.setPlayheadFrame(marker.frame)
+      seekToFrame(marker.frame)
       break
     }
     case 'marker.next': {
@@ -739,7 +873,7 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
         transport.selectedMarkerId,
       )!
       transport.setSelectedMarker(marker.id)
-      transport.setPlayheadFrame(marker.frame)
+      seekToFrame(marker.frame)
       break
     }
     case 'marker.edit':
@@ -754,6 +888,43 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
     }
     case 'marker.delete':
       document.deleteTimelineMarker(transport.selectedMarkerId!)
+      break
+    case 'transport.toggle-loop':
+      transport.setLoopPlayback(!transport.loopPlayback)
+      break
+    case 'transport.shuttle-j':
+      stepProgramShuttle('j')
+      break
+    case 'transport.shuttle-k':
+      stepProgramShuttle('k')
+      break
+    case 'transport.shuttle-l':
+      stepProgramShuttle('l')
+      break
+    case 'transport.jump-start':
+    case 'transport.jump-end':
+      seekToFrame(id === 'transport.jump-start' ? 0 : Math.max(0, docDurationFrames(document.doc) - 1))
+      break
+    case 'transport.previous-edit-point':
+    case 'transport.next-edit-point': {
+      const forward = id === 'transport.next-edit-point'
+      let target = forward ? Infinity : -Infinity
+      for (const track of document.doc.tracks) {
+        const lanes = [track.clips, track.sequenceInstances, track.multicamInstances, track.adjustments]
+        for (const lane of lanes) for (const { timelineRange } of lane ?? []) {
+          for (const frame of [timelineRange.startFrame, rangeEnd(timelineRange)]) {
+            if (forward ? frame > transport.playheadFrame && frame < target
+              : frame < transport.playheadFrame && frame > target) target = frame
+          }
+        }
+      }
+      if (Number.isFinite(target)) seekToFrame(target)
+      else pause()
+      break
+    }
+    case 'transport.step-back-5':
+    case 'transport.step-forward-5':
+      stepFrame(id === 'transport.step-back-5' ? -5 : 5)
       break
     case 'transport.previous-frame':
       stepFrame(-1)
@@ -811,14 +982,27 @@ function matchesBinding(event: KeyboardEvent, binding: EditorShortcutBinding): b
     && (binding.shift === undefined || event.shiftKey === binding.shift)
 }
 
+const PROGRAM_COMMANDS: Partial<Record<EditorCommandId, EditorCommandId>> = {
+  'source.shuttle-j': 'transport.shuttle-j',
+  'source.shuttle-k': 'transport.shuttle-k',
+  'source.shuttle-l': 'transport.shuttle-l',
+  'source.jump-start': 'transport.jump-start',
+  'source.jump-end': 'transport.jump-end',
+}
+
+function sourceFocused(): boolean {
+  return useTransportStore.getState().focusedMonitor === 'source' && !!useSourceMonitorStore.getState().session
+}
+
 export function matchEditorCommandShortcut(
   event: KeyboardEvent,
   scope: EditorCommandScope,
 ): EditorCommandId | null {
   if (event.altKey || event.isComposing) return null
-  return EDITOR_SHORTCUT_BINDINGS.find((binding) => (
+  const id = EDITOR_SHORTCUT_BINDINGS.find((binding) => (
     binding.scope === scope && matchesBinding(event, binding)
   ))?.commandId ?? null
+  return id && !sourceFocused() ? PROGRAM_COMMANDS[id] ?? id : id
 }
 
 export function shortcutBindingSignature(binding: EditorShortcutBinding): string {
@@ -826,6 +1010,8 @@ export function shortcutBindingSignature(binding: EditorShortcutBinding): string
   return `${binding.primary ? 'primary' : 'bare'}:${shift}:${binding.key}`
 }
 
+/** Static reference includes both monitor contexts. The palette resolves only the focused one. */
 export function shortcutForCommand(id: EditorCommandId): EditorCommandShortcut | undefined {
-  return definitionFor(id).shortcut
+  const shared = EDITOR_SHORTCUT_BINDINGS.find(binding => PROGRAM_COMMANDS[binding.commandId] === id)
+  return definitionFor(shared?.commandId ?? id).shortcut
 }

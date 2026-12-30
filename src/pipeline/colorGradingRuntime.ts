@@ -4,13 +4,14 @@ import { colorLutCatalogError, isColorLutV1, type PortableColorLut } from '../do
 import { materializeCurveChannels } from '../domain/colorCurves'
 import { materializeWheelChannels } from '../domain/colorWheels'
 import { applyChannelTables, colorPixelRange, type ChannelTables } from '../domain/colorChannels'
-import { EMPTY_COLOR_GRADING_CONTEXT, isColorGradingPixel, type ColorGradingContext, type ColorLutFact } from '../domain/colorGradingEffects'
+import { EMPTY_COLOR_GRADING_CONTEXT, isColorGradingPixel, type ColorGradingContext, type ColorGradingPixelEffect, type ColorLutFact } from '../domain/colorGradingEffects'
 import type { CanvasPixelEffect } from '../domain/effectStack'
 import { applyOrderedPixelEffectsToRgba, type PixelEffectGeometry } from '../domain/effectPixels'
 
 export class ColorGradingExecutionError extends Error { constructor(message: string, cause?: unknown) { super(message, { cause }); this.name = 'ColorGradingExecutionError' } }
 export class ColorGradingCancelledError extends Error { constructor() { super('Color grading was cancelled or superseded.'); this.name = 'ColorGradingCancelledError' } }
-type Cached = { readonly bytes: number } & ({ readonly kind: 'lut'; readonly value: DecodedColorLut } | { readonly kind: 'channels'; readonly value: ChannelTables })
+// The GPU cache may retain the opaque token, never the borrowed CPU arrays.
+export type ColorLookup = { readonly token: object; readonly bytes: number } & ({ readonly kind: 'lut'; readonly value: DecodedColorLut } | { readonly kind: 'channels'; readonly value: ChannelTables })
 export interface ColorGradingFrame {
   readonly runtime: ColorGradingRuntime
   readonly context: ColorGradingContext
@@ -20,7 +21,7 @@ export interface ColorGradingFrame {
 
 export class ColorGradingRuntime {
   private catalog: readonly PortableColorLut[] = []
-  private cache = new Map<PortableColorLutV1 | string, Cached>()
+  private cache = new Map<PortableColorLutV1 | string, ColorLookup>()
   private bytes = 0
   private peak = 0
   private closed = false
@@ -31,7 +32,7 @@ export class ColorGradingRuntime {
   context: ColorGradingContext = EMPTY_COLOR_GRADING_CONTEXT
   constructor(yieldTask?: () => Promise<void>) { this.injectedYield = yieldTask }
   private checkOpen(): void { if (this.closed) throw new ColorGradingCancelledError() }
-  private admit(key: PortableColorLutV1 | string, bytes: number, make: () => Cached): Cached {
+  private admit(key: PortableColorLutV1 | string, bytes: number, make: () => ColorLookup): ColorLookup {
     this.checkOpen()
     const existing = this.cache.get(key)
     if (existing) { this.cache.delete(key); this.cache.set(key, existing); return existing }
@@ -46,11 +47,29 @@ export class ColorGradingRuntime {
     try { const entry = make(); this.cache.set(key, entry); return entry }
     catch (cause) { this.bytes -= bytes; throw cause }
   }
-  private lut(record: PortableColorLutV1): DecodedColorLut {
+  private lut(record: PortableColorLutV1) {
     const entry = this.admit(record, colorLutSampleCount(record.kind, record.size) * 8,
-      () => ({ kind: 'lut', bytes: colorLutSampleCount(record.kind, record.size) * 8, value: decodeColorLut(record) }))
+      () => ({ kind: 'lut', token: {}, bytes: colorLutSampleCount(record.kind, record.size) * 8, value: decodeColorLut(record) }))
     if (entry.kind !== 'lut') throw new ColorGradingExecutionError('Color lookup identity mismatch.')
-    return entry.value
+    return entry
+  }
+  private lookup(effect: ColorGradingPixelEffect): ColorLookup {
+    if (effect.kind === 'cube-lut') {
+      const record = this.catalog.find((entry) => entry.id === effect.params.lutId)
+      if (!record || !isColorLutV1(record)) throw new ColorGradingExecutionError('The embedded LUT is unavailable in this render owner.')
+      return this.lut(record)
+    }
+    const key = `${effect.kind}:1:${JSON.stringify(effect.params)}`
+    const cached = this.admit(key, 3 * 256, () => ({ kind: 'channels', token: {}, bytes: 3 * 256,
+      value: effect.kind === 'rgb-curves' ? materializeCurveChannels(effect.params) : materializeWheelChannels(effect.params) }))
+    if (cached.kind !== 'channels') throw new ColorGradingExecutionError('Color channel identity mismatch.')
+    return cached
+  }
+  /** Borrow synchronously for one texture upload, under the same owner as apply. */
+  borrowLookup(effect: ColorGradingPixelEffect): ColorLookup {
+    this.checkOpen()
+    if (this.active) throw new ColorGradingExecutionError('Cannot borrow a lookup during CPU grading.')
+    return this.lookup(effect)
   }
   /** Owners call this only after prior work settles; never mutate a live cache. */
   setCatalog(catalog: readonly PortableColorLut[], check: () => void = () => {}): void {
@@ -68,7 +87,7 @@ export class ColorGradingRuntime {
       for (const record of catalog) {
         check(); this.checkOpen()
         if (!isColorLutV1(record)) facts.push({ id: record.id, identity: false, error: `Embedded LUT version ${record.version} is unsupported.` })
-        else facts.push({ id: record.id, identity: this.lut(record).identity, error: null })
+        else facts.push({ id: record.id, identity: this.lut(record).value.identity, error: null })
       }
       const context = Object.freeze({ colorLuts: Object.freeze(facts) })
       check(); this.checkOpen()
@@ -93,23 +112,12 @@ export class ColorGradingRuntime {
       for (const effect of effects) {
         this.checkOpen(); check()
         if (!isColorGradingPixel(effect)) { applyOrderedPixelEffectsToRgba(pixels, [effect], geometry); continue }
-        let lut: DecodedColorLut | null = null, channels: ChannelTables | null = null
-        if (effect.kind === 'cube-lut') {
-          const record = this.catalog.find((entry) => entry.id === effect.params.lutId)
-          if (!record || !isColorLutV1(record)) throw new ColorGradingExecutionError('The embedded LUT is unavailable in this render owner.')
-          lut = this.lut(record)
-        } else {
-          const key = `${effect.kind}:1:${JSON.stringify(effect.params)}`
-          const cached = this.admit(key, 3 * 256, () => ({ kind: 'channels', bytes: 3 * 256,
-            value: effect.kind === 'rgb-curves' ? materializeCurveChannels(effect.params) : materializeWheelChannels(effect.params) }))
-          if (cached.kind !== 'channels') throw new ColorGradingExecutionError('Color channel identity mismatch.')
-          channels = cached.value
-        }
+        const lookup = this.lookup(effect)
         for (let start = 0; start < pixels.length / 4; start += 4096) {
           check(); this.checkOpen()
           const count = Math.min(4096, pixels.length / 4 - start)
-          if (lut && effect.kind === 'cube-lut') applyColorLut(pixels, lut, effect.params.strength, start, count)
-          else if (channels) applyChannelTables(pixels, channels, start, count)
+          if (lookup.kind === 'lut' && effect.kind === 'cube-lut') applyColorLut(pixels, lookup.value, effect.params.strength, start, count)
+          else if (lookup.kind === 'channels') applyChannelTables(pixels, lookup.value, start, count)
           await this.yieldTask()
         }
         check(); this.checkOpen()

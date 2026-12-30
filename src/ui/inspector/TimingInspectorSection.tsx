@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { seekToFrame } from '../../app/transportController'
 import type {
   Clip,
   SourceTimeSpeedEasing,
@@ -89,17 +90,17 @@ function SpeedRampEditor({
   clip,
   locked,
   linkedCount,
+  localPlayhead,
 }: {
   clip: Clip
   locked: boolean
   linkedCount: number
+  localPlayhead: number | null
 }) {
   const map = clipSourceTimeMap(clip)
   const points = useMemo(() => sourceTimeSpeedPointsAtClip(map), [map])
   const rampActive = sourceTimeMapUsesSpeedCurve(map)
-  const playheadFrame = useTransportStore((state) => state.playheadFrame)
-  const localPlayhead = playheadFrame - clip.timelineRange.startFrame
-  const playheadInside = localPlayhead >= 0
+  const playheadInside = localPlayhead !== null && localPlayhead >= 0
     && localPlayhead < clip.timelineRange.durationFrames
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null)
   const [message, setMessage] = useState('')
@@ -160,9 +161,14 @@ function SpeedRampEditor({
       <div className="animation-toolbar" aria-label="Speed ramp operations">
         <button
           type="button"
-          disabled={locked || !playheadInside}
+          disabled={locked || (localPlayhead !== null && !playheadInside)}
           onClick={() => {
-            const existing = points.find((point) => point.frame === localPlayhead)
+            const frame = useTransportStore.getState().playheadFrame - clip.timelineRange.startFrame
+            if (frame < 0 || frame >= clip.timelineRange.durationFrames) {
+              setMessage('Move the playhead inside this clip to add a speed point.')
+              return
+            }
+            const existing = points.find((point) => point.frame === frame)
             if (existing) {
               setSelectedFrame(existing.frame)
               setMessage(`Speed point at frame ${existing.frame} selected.`)
@@ -172,10 +178,10 @@ function SpeedRampEditor({
               400,
               Math.max(
                 0,
-                Math.round(sourceTimeSpeedAtTimelineOffset(map, localPlayhead) * 4) * 25,
+                Math.round(sourceTimeSpeedAtTimelineOffset(map, frame) * 4) * 25,
               ),
             )
-            commitPoint(localPlayhead, percent, 'hold')
+            commitPoint(frame, percent, 'hold')
           }}
         >
           {points.some((point) => point.frame === localPlayhead)
@@ -218,9 +224,7 @@ function SpeedRampEditor({
                   aria-pressed={selected?.frame === point.frame}
                   onClick={() => {
                     setSelectedFrame(point.frame)
-                    useTransportStore.getState().setPlayheadFrame(
-                      clip.timelineRange.startFrame + point.frame,
-                    )
+                    seekToFrame(clip.timelineRange.startFrame + point.frame)
                   }}
                 >
                   Frame {point.frame}: {sourceTimeSpeedRatePercent(point.rate)}%
@@ -305,13 +309,14 @@ function SpeedRampEditor({
       <p className="animation-status" role="status" aria-live="polite">
         {message || (playheadInside
           ? `Playhead: clip frame ${localPlayhead}. A 0% freeze must be bounded by a later positive point.${linkedCount > 1 ? ` ${linkedCount} linked clips edit together.` : ''}`
-          : 'Move the playhead inside this clip to add a speed point.')}
+          : localPlayhead === null ? 'Add a boundary while the playhead is inside this clip.'
+            : 'Move the playhead inside this clip to add a speed point.')}
       </p>
     </div>
   )
 }
 
-/** Constant and piecewise-speed authoring stays visible across video tabs. */
+/** Only a ramp needs a changing speed readout during playback. */
 export default function TimingInspectorSection({
   clip,
   doc,
@@ -325,14 +330,15 @@ export default function TimingInspectorSection({
     ? wholeClipSpeed.percent
     : null
   const rampActive = sourceTimeMapUsesSpeedCurve(map)
-  const playheadFrame = useTransportStore((state) => state.playheadFrame)
-  const localPlayhead = playheadFrame - clip.timelineRange.startFrame
-  const playheadInside = localPlayhead >= 0
+  const localPlayhead = useTransportStore((state) => state.isPlaying && !rampActive
+    ? null
+    : state.playheadFrame - clip.timelineRange.startFrame)
+  const playheadInside = localPlayhead !== null && localPlayhead >= 0
     && localPlayhead < clip.timelineRange.durationFrames
   const speedPoints = sourceTimeSpeedPointsAtClip(map)
   const pointAtPlayhead = speedPoints
     .find((point) => point.frame === localPlayhead)
-  const canFreezeAtPlayhead = hasLaterPositiveSpeedPoint(speedPoints, localPlayhead)
+  const canFreezeAtPlayhead = localPlayhead !== null && hasLaterPositiveSpeedPoint(speedPoints, localPlayhead)
   const playheadSpeedPercent = playheadInside
     ? pointAtPlayhead
       ? sourceTimeSpeedRatePercent(pointAtPlayhead.rate)
@@ -445,7 +451,7 @@ export default function TimingInspectorSection({
           aria-describedby="inspector-speed-playhead-detail inspector-speed-detail inspector-speed-audio inspector-speed-status"
           data-testid="inspector-speed-at-playhead"
           value={playheadSpeedPercent}
-          disabled={locked || !retimable || !playheadInside}
+          disabled={locked || !retimable || (localPlayhead !== null && !playheadInside)}
           onChange={(event) => commitAtPlayhead(Number(event.target.value))}
         >
           {!playheadSpeedIsPreset && (
@@ -467,7 +473,8 @@ export default function TimingInspectorSection({
           ? canFreezeAtPlayhead
             ? `Clip frame ${localPlayhead}. Changing this creates or updates a boundary here; move the playhead and choose another speed to close the section.`
             : `Clip frame ${localPlayhead}. Add a later positive speed boundary before choosing 0% (Freeze).`
-          : 'Move the playhead inside this clip to author a timed speed section.'}
+          : localPlayhead === null ? 'Changing speed adds a boundary at the current playhead.'
+            : 'Move the playhead inside this clip to author a timed speed section.'}
       </span>
       <label className="inspector-field inspector-field-wide">
         <span className="inspector-field-label">Whole clip speed</span>
@@ -500,7 +507,7 @@ export default function TimingInspectorSection({
           : audioPresentationCopy(clip, rampActive)}
       </span>
       {retimable && (
-        <SpeedRampEditor clip={clip} locked={locked} linkedCount={members.length} />
+        <SpeedRampEditor key={clip.id} clip={clip} locked={locked} linkedCount={members.length} localPlayhead={localPlayhead} />
       )}
       <span
         id="inspector-speed-status"
