@@ -65,8 +65,11 @@ function recoveryStatus(
 }
 
 export default function Toolbar() {
-  const { saveFilePicker } = browserCapabilitySummary(window)
-  const downloadHint = 'Download a portable .myrelith copy. Changes won’t be saved in place.'
+  const ownership = useProjectSessionStore((state) => state.recoveryOwnership)
+  const saveFilePicker = ownership === 'owned' && browserCapabilitySummary(window).saveFilePicker
+  const downloadHint = ownership === 'conflict'
+    ? 'Another tab owns this project. Download a separate .myrelith copy without changing its file.'
+    : 'Download a portable .myrelith copy. Changes won’t be saved in place.'
   const pluginUi = useOptionalPluginUi()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const toolsButtonRef = useRef<HTMLButtonElement>(null)

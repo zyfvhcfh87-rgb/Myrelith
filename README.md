@@ -131,7 +131,9 @@ security metadata. Cloudflare Web Analytics is disabled. Read the full
   context and compatible File System Access APIs. Other browsers use downloads
   and manual reconnection.
 - Recovery copies are origin-local browser conveniences, not user-owned
-  `.myrelith` saves. Multi-tab recovery ownership is not coordinated.
+  `.myrelith` saves. Web Locks give one tab exclusive access to a project.
+  BroadcastChannel helps other tabs notice a handoff. Without Web Locks,
+  each session uses isolated recovery and Save downloads a separate copy.
 - Local transcription supports English/French and one 1–300 second source
   window at a time, with continuous mono/stereo audio at 8–96 kHz. Review model
   text and timing; some windows require manual timing, and overlapping windows

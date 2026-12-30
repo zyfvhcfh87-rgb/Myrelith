@@ -1337,6 +1337,7 @@ describe('portable project resume', () => {
       fileName: 'Recovered.myrelith',
       persisted: false,
       recoveryJournalId: 'journal-recovery',
+      recoverySnapshotId: 'snapshot-good',
       recoveryCapturedAt: 100,
       projectBindingId: 'local-project:recovery',
     })
@@ -1404,6 +1405,7 @@ describe('portable project resume', () => {
       fileName: 'Recovered.myrelith',
       persisted: false,
       recoveryJournalId: 'journal-mixed',
+      recoverySnapshotId: 'snapshot-a',
       recoveryCapturedAt: 100,
       projectBindingId: 'local-project:binding-a',
     })

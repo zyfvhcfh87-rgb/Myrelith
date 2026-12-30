@@ -16,7 +16,7 @@ test('local 1D and native 33-cube workers produce portable, undoable tables with
     const { colorLutController } = await import(controllerPath)
     const { useColorLutImportStore } = await import(importPath)
     const { useDocumentStore } = await import(documentPath)
-    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile, CURRENT_PROJECT_FORMAT_VERSION, CURRENT_TIMELINE_SCHEMA_VERSION } = await import(filePath)
+    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile } = await import(filePath)
     async function imported(content: string) {
       const state = useDocumentStore.getState(), history = state.past.length
       colorLutController.begin(new File([content], 'local.cube'), { sequenceId: state.activeSequenceId, kind: 'master' })
@@ -44,17 +44,18 @@ test('local 1D and native 33-cube workers produce portable, undoable tables with
     state.redo()
     if (useDocumentStore.getState().project.colorLuts !== expected) throw new Error('Redo copied immutable table records')
     // The only input to reopening is the portable text; no source File is retained.
+    const wire = JSON.parse(serialized)
     const loaded = parseProjectFile(serialized)
     state.setProject(loaded)
-    return { currentFormat: CURRENT_PROJECT_FORMAT_VERSION, currentSchema: CURRENT_TIMELINE_SCHEMA_VERSION,
-      format: loaded.formatVersion, schema: loaded.sequences[0].schemaVersion,
+    return {
+      format: wire.formatVersion, schema: wire.sequences[0].schemaVersion,
       sizes: loaded.colorLuts.map((entry: { size: number }) => entry.size),
       sameData: serializeProjectFile(createProjectFileSnapshot(loaded, [])) === serialized,
       history: useDocumentStore.getState().past.length, serializedCharacters: serialized.length,
       digest: [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized)))].join(',') }
   })
   expect(result).toMatchObject({
-    format: result.currentFormat, schema: result.currentSchema,
+    format: 8, schema: 25,
     sizes: [2, 33], sameData: true, history: 0,
   })
   expect(result.serializedCharacters).toBeLessThan(2_000_000)

@@ -692,6 +692,11 @@ describe('createMediabunnyExportSink audio behavior', () => {
     }
     encodingConfig.onEncodedPacket(paddedPacket)
     expect(paddedPacket.duration).toBe(709 / 48_000)
+    for (const start of [5_120, 6_144, 7_168]) {
+      const flushPacket = { timestamp: start / 48_000, duration: 1_024 / 48_000 }
+      encodingConfig.onEncodedPacket(flushPacket)
+      expect(flushPacket).toEqual({ timestamp: 4_805 / 48_000, duration: 0 })
+    }
     expect(outputAt().addAudioTrack).toHaveBeenCalledWith(audioSourceAt())
 
     const frameDuration = 1_001 / 30_000

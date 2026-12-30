@@ -1,10 +1,31 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 
 const baselineCommit = 'ce91074c276ca6892a74addb7dd673b9a19c7eeb'
+
+// Pin the entire src tree exported by git archive at baselineCommit. The
+// renderer imports other modules, so checking render.ts alone is insufficient.
+const baselineDigest = 'f4eb899aa62a25c96fc7dfbbe6bab1975d4153f0f2d5b5fe4b9d8fd2b70fb45f'
+
+function verifiedSource(directory: string): string {
+  const root = join(directory, 'src')
+  const files = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => {
+      if (!entry.isFile()) throw new Error('Unexpected non-file in title baseline')
+      return relative(root, join(entry.parentPath, entry.name)).split(sep).join('/')
+    }).sort()
+  const hash = createHash('sha256')
+  for (const path of files) {
+    hash.update(path).update('\0').update(createHash('sha256').update(readFileSync(join(root, path))).digest())
+  }
+  expect(hash.digest('hex'), `Legacy source must match ${baselineCommit}`).toBe(baselineDigest)
+  return '/' + relative(process.cwd(), root).split(sep).join('/')
+}
 
 async function legacySource(info: TestInfo) {
   // A shallow checkout can use the separately archived Issue 200 evidence.
@@ -12,13 +33,13 @@ async function legacySource(info: TestInfo) {
   if (spawnSync('git', ['cat-file', '-e', baselineCommit]).status !== 0) {
     test.skip(!existsSync('.tmp/issue200-baseline/src/pipeline/render.ts'),
       'Legacy title comparison requires Git history containing ' + baselineCommit + ' or .tmp/issue200-baseline')
-    return '/.tmp/issue200-baseline/src'
+    return verifiedSource('.tmp/issue200-baseline')
   }
   const directory = info.outputPath('baseline')
   await mkdir(directory, { recursive: true })
-  const archive = execFileSync('git', ['archive', baselineCommit, 'src'], { maxBuffer: 32 * 1024 * 1024 })
+  const archive = execFileSync('git', ['-c', 'core.autocrlf=false', 'archive', baselineCommit, 'src'], { maxBuffer: 32 * 1024 * 1024 })
   execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive })
-  return '/' + relative(process.cwd(), directory).split(sep).join('/') + '/src'
+  return verifiedSource(directory)
 }
 
 function problems(page: Page) {

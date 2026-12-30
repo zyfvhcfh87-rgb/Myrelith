@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { expandedTitleProject, legacyTitleProject, replaceFirstTitleClip } from '../test/titleOwnerFixtures'
 import { scalarKey } from '../test/animationFoundationFixtures'
 import { createTitleElementIdAllocator, copyTitleForNewOwner, projectTitleOwnershipError, readTitleClipElement, titleDefinitionUsage } from './titleOwnership'
@@ -78,15 +78,22 @@ describe('title ownership reader and copying lifecycle', () => {
   })
 
   test('future whole definitions round-trip unchanged and refuse copies with unknowable identity semantics', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = replaceFirstTitleClip(expandedTitleProject(), (clip) => ({ ...clip, title: { version: 8, futureIdentity: { id: 'opaque' } } }))
     const clip = project.sequences[0].tracks[0].clips[0]
     expect(parseProjectFile(serializeProjectFile(createProjectFileSnapshot(project, []))).sequences[0].tracks[0].clips[0].title).toEqual(clip.title)
     expect(copyTitleForNewOwner(clip, () => { throw new Error('Do not interpret opaque IDs') })).toBeNull()
     expect(splitClipAtFrame(project.sequences[0], clip.id, 50)).toBe(project.sequences[0])
     expect(duplicateProjectSequence(project, 'root', 'Copy', (kind, source) => `${kind}-${source}-copy`).project).toBe(project)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] splitClipAtFrame rejected: this future title definition cannot be split safely',
+    )
   })
 
   test('insert copies supported authored data and rejects a second live owner with the same element IDs', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = expandedTitleProject(), source = project.sequences[0].tracks[0].clips[0]
     const empty = { ...project.sequences[0], tracks: project.sequences[0].tracks.map((track) => ({ ...track, clips: [] })) }
     const inserted = insertClip(empty, empty.tracks[0].id, source)
@@ -96,6 +103,9 @@ describe('title ownership reader and copying lifecycle', () => {
     expect(definition(copied).elements[0].transform).not.toBe(definition(source).elements[0].transform)
     const duplicate = { ...source, id: 'copy', assetId: proceduralTextAssetId('copy'), timelineRange: { startFrame: 100, durationFrames: 100 } }
     expect(insertClip(inserted, inserted.tracks[0].id, duplicate)).toBe(inserted)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] insertClip rejected: Title element IDs must be unique across every sequence.',
+    )
   })
 
   test('attribute clipboard preserves title data and inactive lanes while refusing outer geometry authoring', () => {

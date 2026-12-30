@@ -138,10 +138,10 @@ describe('SequenceControls', () => {
     expect(useDocumentStore.getState().activeSequenceId).toBe('sequence-main')
     expect(useTransportStore.getState().playheadFrame).toBe(13)
 
-    useDocumentStore.getState().undo()
+    act(() => { useDocumentStore.getState().undo() })
     expect(useDocumentStore.getState().project.sequences).toHaveLength(1)
     expect(useDocumentStore.getState().doc.tracks[0].clips).toHaveLength(1)
-    useDocumentStore.getState().redo()
+    act(() => useDocumentStore.getState().redo())
     expect(useDocumentStore.getState().project.sequences).toHaveLength(2)
     expect(useDocumentStore.getState().doc.tracks[0].sequenceInstances).toHaveLength(1)
   })

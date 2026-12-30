@@ -113,3 +113,66 @@ test('recovers an unsaved project after a fresh page and clears it on exit', asy
 
   expect(pageProblems).toEqual([])
 })
+
+async function recoveryHeads(page: Page): Promise<Array<{
+  journal: string
+  snapshot: string
+  tracks: number
+}>> {
+  return page.evaluate(async () => {
+    const path = '/src/app/localProjectStorage.ts'
+    const { localProjectStorage } = await import(path)
+    const journals = await localProjectStorage.listRecoveryJournals()
+    return journals.map((record: { journalId: string; generations: Array<{
+      snapshotId: string; serializedProject: string
+    }> }) => {
+      const latest = record.generations.at(-1)!
+      return {
+        journal: record.journalId,
+        snapshot: latest.snapshotId,
+        tracks: JSON.parse(latest.serializedProject).sequences[0].tracks.length,
+      }
+    })
+  })
+}
+
+test('saving an eight-track review preserves the nine-track recovery written before activation', async ({
+  page: owner, context,
+}) => {
+  const name = 'Shared recovery'
+  await owner.goto('/')
+  await owner.getByRole('button', { name: 'Start a new project' }).click()
+  await owner.getByLabel('Project name').fill(name)
+  await owner.getByRole('button', { name: 'Create project', exact: true }).click()
+  await expect(owner.getByText('Recovery copy updated', { exact: true })).toBeVisible()
+  expect((await recoveryHeads(owner))[0].tracks).toBe(8)
+
+  const reviewer = await context.newPage()
+  await reviewer.goto('/')
+  await reviewer.getByRole('button', { name: `Discard recovery for ${name}` }).click()
+  await reviewer.getByRole('button', { name: 'Discard copy', exact: true }).click()
+  await expect(reviewer.getByText(/open in another tab/)).toBeVisible()
+  await reviewer.getByRole('button', { name: `Recover ${name}`, exact: true }).click()
+  await expect(reviewer.getByRole('heading', { name: 'Review recovered work' })).toBeVisible()
+
+  await owner.getByRole('button', { name: 'add video track', exact: true }).click()
+  await expect.poll(async () => (await recoveryHeads(owner))[0]?.tracks).toBe(9)
+  const newer = await recoveryHeads(owner)
+  await owner.close()
+
+  await reviewer.evaluate(() => {
+    Object.defineProperty(window, 'showSaveFilePicker', { value: async () => ({
+      name: 'Reviewed.myrelith',
+      createWritable: async () => ({
+        write: async (data: string) => { sessionStorage.setItem('saved', data) },
+        close: async () => {},
+      }),
+    }) })
+  })
+  await reviewer.getByRole('button', { name: 'Recover project', exact: true }).click()
+  await expect.poll(async () => (await recoveryHeads(reviewer)).map((head) => head.tracks)).toEqual([8, 9])
+  await reviewer.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(reviewer.getByText('Saved · live save on', { exact: true })).toBeVisible()
+  expect(await reviewer.evaluate(() => JSON.parse(sessionStorage.getItem('saved')!).sequences[0].tracks.length)).toBe(8)
+  expect(await recoveryHeads(reviewer)).toEqual(newer)
+})

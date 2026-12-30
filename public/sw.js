@@ -11,10 +11,23 @@ self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(requests)))
 })
 
+// Record activation order, not installation order. A waiting worker can be
+// replaced without ever serving a page, and the active worker can restart.
+const versions = prefix + 'versions'
+async function installedVersions() {
+  const response = await caches.match('/sw.js', { cacheName: versions, ignoreVary: true })
+  return response ? response.json() : {}
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const names = await caches.keys()
-    await Promise.all(names.filter((name) => name.startsWith(prefix) && name !== cacheName)
+    const names = (await caches.keys()).filter((name) => /^myrelith-pwa-[a-f0-9]{64}$/.test(name))
+    const { active } = await installedVersions()
+    // Older releases predate the activation record.
+    const previous = active ?? names.filter((name) => name !== cacheName).at(-1)
+    const metadata = await caches.open(versions)
+    await metadata.put('/sw.js', Response.json({ active: cacheName, previous }))
+    await Promise.all(names.filter((name) => name !== cacheName && name !== previous)
       .map((name) => caches.delete(name)))
     await self.clients.claim()
   })())
@@ -30,17 +43,19 @@ function cached(path) {
   return caches.match(path, { cacheName, ignoreVary: true })
 }
 
-async function navigate(request, path) {
-  let response
-  try {
-    response = await fetch(request)
-    if (response.status < 500) return response
-  } catch {
-    // Offline. Never replace the installed shell with a newer network page.
-  }
-  const page = path.replace(/\/index\.html$/, '/')
+async function navigate(path) {
+  // While an update waits, only this worker's shell references its precache.
+  const page = path.replace(/\/index\.html$/, '/').replace(/^\/(privacy|licenses)$/, '/$1/')
   const key = page === '/privacy/' || page === '/licenses/' ? page : '/'
-  return await cached(key) ?? response ?? Response.error()
+  return await cached(key) ?? Response.error()
+}
+
+async function previousAsset(request, path) {
+  // Another tab may still be editing with the preceding build. Only immutable
+  // Vite assets may cross versions, never HTML or unversioned public files.
+  const { previous } = await installedVersions()
+  const hit = previous && await caches.match(path, { cacheName: previous, ignoreVary: true })
+  return hit || fetch(request)
 }
 
 self.addEventListener('fetch', (event) => {
@@ -50,8 +65,10 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== self.location.protocol || url.origin !== self.location.origin) return
 
   if (request.mode === 'navigate') {
-    event.respondWith(navigate(request, url.pathname))
+    event.respondWith(navigate(url.pathname))
   } else if (Object.hasOwn(precache, url.pathname) && !url.search) {
     event.respondWith(cached(url.pathname).then((hit) => hit ?? fetch(request)))
+  } else if (!url.search && /^\/assets\/[^/]+-[\w-]{8}\.[\w.]+$/.test(url.pathname)) {
+    event.respondWith(previousAsset(request, url.pathname))
   }
 })

@@ -28,6 +28,7 @@ import {
   requestInTransaction,
 } from './indexedDbAccess'
 import { createKeyedSerialQueue } from './keyedSerialQueue'
+import { browserProjectTabDeps, withAvailableProjectLock, type ProjectTabDeps } from './projectTabCoordination'
 
 export const LOCAL_PROJECT_RECORD_VERSION = 1 as const
 
@@ -108,6 +109,8 @@ export interface RecoveryJournalRecord {
 }
 
 export interface RecoverySnapshotInput {
+  /** A fresh editing session must never adopt an existing journal by accident. */
+  expectedSnapshotId: string | null
   journalId: string
   snapshotId: string
   documentId: string
@@ -125,15 +128,25 @@ export interface LocalProjectStorage {
   forgetRecentProject(documentId: string): Promise<void>
   listRecoveryJournals(): Promise<RecoveryJournalRecord[]>
   getRecoveryJournal(journalId: string): Promise<RecoveryJournalRecord | null>
+  latestRecoverySnapshotId(journalId: string): Promise<string | null>
   appendRecoverySnapshot(
     input: RecoverySnapshotInput,
   ): Promise<RecoveryJournalRecord>
-  deleteRecoveryJournal(journalId: string): Promise<void>
+  deleteRecoveryJournal(journalId: string, expectedSnapshotId: string): Promise<void>
 }
 
 export type LocalProjectStoreName = 'recent-projects' | 'recovery-journals'
 
+interface RecoveryChange {
+  put?: RecoveryJournalRecord
+  remove?: string[]
+}
+
+type PlanRecoveryChange = (values: unknown[]) => RecoveryChange
+
 export interface LocalProjectStorageBackend {
+  /** Read, check generation and capacity, and commit all changes atomically. */
+  changeRecovery(plan: PlanRecoveryChange): Promise<void>
   get(storeName: LocalProjectStoreName, key: string): Promise<unknown>
   getAll(storeName: LocalProjectStoreName): Promise<unknown[]>
   set(
@@ -149,6 +162,7 @@ export interface MapLocalProjectStorageBackend extends LocalProjectStorageBacken
 }
 
 export interface LocalProjectStorageOptions {
+  locks?: ProjectTabDeps['locks']
   now?: () => number
   limits?: Partial<LocalProjectStorageLimits>
 }
@@ -411,6 +425,22 @@ function validateSnapshotInput(
   return { ...input, capturedAt, projectBindingId }
 }
 
+export class RecoveryChangedError extends Error {
+  constructor() {
+    super('The recovery copy changed. Refresh Projects to review the latest version.')
+  }
+}
+
+// Opening may fall back to an older valid generation. Mutation must compare
+// the actual stored head, including a newer unreadable generation.
+function storedSnapshotId(value: unknown): string | null {
+  if (!isPlainRecord(value) || !Array.isArray(value.generations)) return null
+  const head = value.generations.at(-1)
+  return isPlainRecord(head) && isBoundedString(head.snapshotId, MAX_JOURNAL_ID_CHARACTERS)
+    ? head.snapshotId
+    : null
+}
+
 function recoveryCharacterCount(record: RecoveryJournalRecord): number {
   return record.generations.reduce(
     (total, generation) => total + generation.serializedProject.length,
@@ -463,6 +493,12 @@ export function createMapLocalProjectStorageBackend(
   }
   return {
     stores,
+    async changeRecovery(plan) {
+      const journals = stores[RECOVERY_STORE]
+      const change = plan([...journals.values()])
+      for (const id of change.remove ?? []) journals.delete(id)
+      if (change.put) journals.set(change.put.journalId, change.put)
+    },
     async get(storeName, key) {
       return stores[storeName].get(key)
     },
@@ -513,8 +549,7 @@ export function createLocalProjectStorage(
       .sort(descendingRecent)
   }
 
-  async function readRecoveryJournals(): Promise<RecoveryJournalRecord[]> {
-    const values = await backend.getAll(RECOVERY_STORE)
+  function recoveryJournals(values: unknown[]): RecoveryJournalRecord[] {
     return values
       .map((value) => normalizeRecoveryJournal(
         value,
@@ -531,33 +566,56 @@ export function createLocalProjectStorage(
       .map((record) => backend.delete(RECENT_STORE, record.documentId)))
   }
 
-  async function pruneRecoveryJournals(
-    preferredJournalId: string,
-  ): Promise<void> {
-    const records = await readRecoveryJournals()
-    records.sort((left, right) => {
-      if (left.updatedAt !== right.updatedAt) return right.updatedAt - left.updatedAt
-      if (left.journalId === preferredJournalId) return -1
-      if (right.journalId === preferredJournalId) return 1
-      return left.journalId.localeCompare(right.journalId)
-    })
-
-    let keptJournals = 0
-    let keptCharacters = 0
-    const removals: Promise<void>[] = []
-    for (const record of records) {
-      const characters = recoveryCharacterCount(record)
-      const fits = keptJournals < limits.maxRecoveryJournals
-        && keptCharacters + characters
-          <= limits.maxRecoverySerializedCharacters
-      if (fits) {
-        keptJournals++
-        keptCharacters += characters
-      } else {
-        removals.push(backend.delete(RECOVERY_STORE, record.journalId))
+  // Never await a Web Lock inside an IndexedDB transaction. If a candidate
+  // needs a lock, commit nothing, then re-plan under the grant. Busy projects
+  // stay protected. A failed quota check cannot remove any existing copies.
+  async function storeRecovery(record: RecoveryJournalRecord, expected: string | null): Promise<void> {
+    const held = new Set<string>()
+    const busy = new Set<string>()
+    const locks = options.locks
+    async function attempt(): Promise<void> {
+      let candidate: string | undefined
+      await backend.changeRecovery((values) => {
+        checkGeneration(values, record.journalId, expected)
+        const others = recoveryJournals(values).filter((entry) => entry.journalId !== record.journalId)
+        const remove: string[] = []
+        let characters = others.reduce((sum, entry) => sum + recoveryCharacterCount(entry),
+          recoveryCharacterCount(record))
+        const fits = () => others.length + 1 - remove.length <= limits.maxRecoveryJournals
+          && characters <= limits.maxRecoverySerializedCharacters
+        for (const entry of others.reverse()) {
+          if (fits()) break
+          if (!locks || busy.has(entry.documentId)) continue
+          if (!held.has(entry.documentId)) {
+            candidate = entry.documentId
+            return {}
+          }
+          remove.push(entry.journalId)
+          characters -= recoveryCharacterCount(entry)
+        }
+        if (!fits()) {
+          throw new Error('Recovery storage is full. Close other projects or free space in Recovery copies.')
+        }
+        return { put: record, remove }
+      })
+      if (!candidate) return
+      const documentId = candidate
+      const acquired = await withAvailableProjectLock(documentId, locks, async () => {
+        held.add(documentId)
+        await attempt()
+      })
+      if (!acquired) {
+        busy.add(documentId)
+        await attempt()
       }
     }
-    await Promise.all(removals)
+    await attempt()
+  }
+
+  function checkGeneration(values: unknown[], journalId: string, expected: string | null): void {
+    const current = values.find((entry) => isPlainRecord(entry) && entry.journalId === journalId)
+    if (!current && expected === null) return
+    if (!expected || storedSnapshotId(current) !== expected) throw new RecoveryChangedError()
   }
 
   return {
@@ -588,7 +646,7 @@ export function createLocalProjectStorage(
 
     listRecoveryJournals() {
       return enqueue('recovery:all', async () => (
-        (await readRecoveryJournals()).map(cloneRecoveryJournal)
+        recoveryJournals(await backend.getAll(RECOVERY_STORE)).map(cloneRecoveryJournal)
       ))
     },
 
@@ -605,6 +663,12 @@ export function createLocalProjectStorage(
         if (!record || record.journalId !== journalId) return null
         return cloneRecoveryJournal(record)
       })
+    },
+
+    latestRecoverySnapshotId(journalId) {
+      return withRecoveryKey(journalId, async () => (
+        storedSnapshotId(await backend.get(RECOVERY_STORE, journalId))
+      ))
     },
 
     async appendRecoverySnapshot(input) {
@@ -650,22 +714,19 @@ export function createLocalProjectStorage(
           projectBindingId: snapshot.projectBindingId,
         }
 
-        // One put stores the complete bounded generation array. IndexedDB
-        // commits it atomically, so a failed/interrupted write leaves the
-        // previously committed journal intact.
-        await backend.set(RECOVERY_STORE, snapshot.journalId, record)
-        await pruneRecoveryJournals(snapshot.journalId)
+        await storeRecovery(record, snapshot.expectedSnapshotId)
         return cloneRecoveryJournal(record)
       })
     },
 
-    deleteRecoveryJournal(journalId) {
+    deleteRecoveryJournal(journalId, expectedSnapshotId) {
       if (!isBoundedString(journalId, MAX_JOURNAL_ID_CHARACTERS)) {
         return Promise.reject(new TypeError('Recovery journal id is invalid'))
       }
-      return withRecoveryKey(journalId, () => (
-        backend.delete(RECOVERY_STORE, journalId)
-      ))
+      return withRecoveryKey(journalId, () => backend.changeRecovery((values) => {
+        checkGeneration(values, journalId, expectedSnapshotId)
+        return { remove: [journalId] }
+      }))
     },
   }
 }
@@ -680,6 +741,28 @@ const openLocalProjectDatabase = createCachedDatabase({
 })
 
 class IndexedDbLocalProjectStorageBackend implements LocalProjectStorageBackend {
+  async changeRecovery(plan: PlanRecoveryChange): Promise<void> {
+    const database = await openLocalProjectDatabase()
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(RECOVERY_STORE, 'readwrite')
+      const store = transaction.objectStore(RECOVERY_STORE)
+      let failure: unknown
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Recovery update aborted'))
+      const read = store.getAll()
+      read.onsuccess = () => {
+        try {
+          const change = plan(read.result)
+          for (const id of change.remove ?? []) store.delete(id)
+          if (change.put) store.put(change.put, change.put.journalId)
+        } catch (cause) {
+          failure = cause
+          transaction.abort()
+        }
+      }
+    })
+  }
+
   get(storeName: LocalProjectStoreName, key: string): Promise<unknown> {
     return this.withStore(storeName, 'readonly', (store) => store.get(key))
   }
@@ -714,6 +797,7 @@ class IndexedDbLocalProjectStorageBackend implements LocalProjectStorageBackend 
 
 export const localProjectStorage = createLocalProjectStorage(
   new IndexedDbLocalProjectStorageBackend(),
+  { get locks() { return browserProjectTabDeps().locks } },
 )
 
 interface LocalProjectOpenFilePickerOptions {

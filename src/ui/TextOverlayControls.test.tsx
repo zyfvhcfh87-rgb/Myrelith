@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { useRef } from 'react'
 import { createTextClip, insertClip } from '../domain/operations'
@@ -111,7 +111,7 @@ describe('TextOverlayControls', () => {
     const clipId = useTransportStore.getState().selectedClipId!
 
     fireEvent.pointerDown(move, { pointerId: 2, clientX: 100, clientY: 100 })
-    useDocumentStore.getState().updateClipTransform(clipId, { opacity: 0.5 })
+    act(() => { useDocumentStore.getState().updateClipTransform(clipId, { opacity: 0.5 }) })
     fireEvent.pointerMove(move, { pointerId: 2, clientX: 300, clientY: 100 })
     fireEvent.pointerUp(move, { pointerId: 2, clientX: 300, clientY: 100 })
 

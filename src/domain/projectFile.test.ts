@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import type {
   Clip,
   EffectDescriptor,
@@ -1099,6 +1099,8 @@ describe('portable project file', () => {
   })
 
   test('every accepted exact-limit live effect edit remains serializable', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = makeProject()
     const clip = project.sequences[0].tracks[0].clips[0]
     clip.effects = []
@@ -1123,6 +1125,9 @@ describe('portable project file', () => {
     const rejected = updateEffectParams(edited, clip.id, effectId, { overflow: true })
     expect(rejected).toBe(edited)
     expect(() => serializeProjectFile({ ...project, sequences: [rejected] })).not.toThrow()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] updateEffectParams rejected: effect params exceed 256 entries',
+    )
   })
 
   test('round-trips semantic captions and rejects malformed persisted cues', () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { EDITOR_COMMAND_DEFINITIONS } from '../app/editorCommands'
 import { applyPwaUpdate, promptPwaInstall } from '../app/pwaController'
@@ -18,6 +18,7 @@ vi.mock('../app/voiceoverDraftRecovery', () => ({
 }))
 
 afterEach(() => {
+  cleanup()
   vi.restoreAllMocks()
   vi.clearAllMocks()
   usePreferencesStore.setState(usePreferencesStore.getInitialState())

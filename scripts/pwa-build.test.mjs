@@ -14,26 +14,36 @@ const speech = readFileSync(new URL('../src/domain/speechModel.ts', import.meta.
 const model = speech.match(/SPEECH_CACHE_PREFIX = '([^']+)'/)[1] + '00000000-0000-0000-0000-000000000000'
 const registry = speech.match(/SPEECH_REGISTRY = '([^']+)'/)[1]
 
-function worker() {
-  const handlers = {}
-  let name
-  let files
-  let skipped = false
+function storage() {
+  const records = new Map([model, registry, 'other-app'].map((name) => [name, new Map()]))
   const deleted = []
-  const old = 'myrelith-pwa-' + '0'.repeat(64)
-  const caches = {
-    open(key) {
-      name = key
-      return Promise.resolve({ addAll(requests) { files = Array.from(requests) } })
+  return {
+    records, deleted,
+    async open(key) {
+      if (!records.has(key)) records.set(key, new Map())
+      const entries = records.get(key)
+      return {
+        async put(path, response) { entries.set(path, response) },
+        async addAll(requests) {
+          for (const request of requests) entries.set(new URL(request.url).pathname, request)
+        },
+      }
     },
-    keys: async () => [name, old, model, registry, 'other-app'],
-    delete: async (key) => deleted.push(key),
-    match: async (path, options) => {
-      assert.equal(options.cacheName, name)
-      assert.equal(options.ignoreVary, true)
-      return path
+    keys: async () => [...records.keys()],
+    async delete(key) { deleted.push(key); return records.delete(key) },
+    async match(path, { cacheName, ignoreVary }) {
+      assert.equal(ignoreVary, true)
+      const entry = records.get(cacheName)?.get(path)
+      if (entry instanceof Response) return entry.clone()
+      return entry && new Response(entry.integrity)
     },
   }
+}
+
+function worker(script = source, caches = storage(), network = async () => { throw new Error('Offline') }) {
+  const handlers = {}
+  let skipped = false
+  const name = 'myrelith-pwa-' + script.match(/cacheName = prefix \+ '([a-f0-9]{64})'/)[1]
   const self = {
     location,
     addEventListener(type, handler) { handlers[type] = handler },
@@ -43,9 +53,9 @@ function worker() {
   class LocalRequest extends Request {
     constructor(url, options) { super(new URL(url, location), options) }
   }
-  runInNewContext(source, {
+  runInNewContext(script, {
     self, caches, Request: LocalRequest, URL, Response,
-    fetch: async () => { throw new Error('Offline') },
+    fetch: network,
   })
   function dispatch(type, data) {
     let result
@@ -53,7 +63,12 @@ function worker() {
     handlers[type]({ ...data, waitUntil: capture, respondWith: capture })
     return result
   }
-  return { dispatch, deleted, old, snapshot: () => ({ name, files, skipped }) }
+  const request = (url, options) => dispatch('fetch', {
+    request: { url: new URL(url, location).href, method: 'GET', headers: new Headers(), ...options },
+  })
+  return { dispatch, request, name, snapshot: () => ({
+    name, files: [...(caches.records.get(name)?.values() ?? [])], skipped,
+  }) }
 }
 
 test('the built shell includes the manifest, icons, lazy modules, workers and local speech runtime', async () => {
@@ -83,29 +98,91 @@ test('the built shell includes the manifest, icons, lazy modules, workers and lo
 })
 
 test('only explicit updates skip waiting and activation preserves both speech caches', async () => {
-  const { dispatch, deleted, old, snapshot } = worker()
+  const caches = storage()
+  const { dispatch, snapshot } = worker(source, caches)
   await dispatch('install')
   await dispatch('message', { data: { type: 'OTHER' } })
   assert.equal(snapshot().skipped, false)
   await dispatch('message', { data: { type: 'SKIP_WAITING' } })
   assert.equal(snapshot().skipped, true)
   await dispatch('activate')
-  assert.deepEqual(deleted, [old])
+  assert.deepEqual(caches.deleted, [])
+  for (const name of [model, registry, 'other-app']) assert.ok(caches.records.has(name))
 })
 
 test('offline navigation and exact static paths work without intercepting media or model requests', async () => {
-  const { dispatch } = worker()
+  const { dispatch, request, snapshot } = worker()
   await dispatch('install')
-  const request = (url, options) => dispatch('fetch', {
-    request: { url: new URL(url, location).href, method: 'GET', headers: new Headers(), ...options },
-  })
-  assert.equal(await request('/?project=private', { mode: 'navigate' }), '/')
-  assert.equal(await request('/privacy/', { mode: 'navigate' }), '/privacy/')
-  assert.equal(await request('/favicon.png'), '/favicon.png')
+  const integrity = (path) => snapshot().files.find((entry) => new URL(entry.url).pathname === path).integrity
+  assert.equal(await (await request('/?project=private', { mode: 'navigate' })).text(), integrity('/'))
+  for (const page of ['privacy', 'licenses']) {
+    for (const suffix of ['', '/', '/index.html']) {
+      const response = await request('/' + page + suffix, { mode: 'navigate' })
+      assert.equal(await response.text(), integrity('/' + page + '/'))
+    }
+  }
+  assert.equal(await (await request('/favicon.png')).text(), integrity('/favicon.png'))
+  await assert.rejects(request('/assets/missing-12345678.js'), /Offline/)
   for (const path of ['blob:https://myrelith.test/foo', 'data:,test', 'https://huggingface.co/favicon.png',
     '/assets/private.mp4', '/favicon.png?private', '/speech-model-registry-v1']) {
     assert.equal(request(path), undefined)
   }
   assert.equal(request('/favicon.png', { method: 'POST' }), undefined)
   assert.equal(request('/favicon.png', { headers: new Headers({ Range: 'bytes=0-5' }) }), undefined)
+})
+
+// Simulate two releases with distinct HTML and immutable lazy chunks, sharing
+// only CacheStorage. A fresh worker instance models a browser worker restart.
+function build(version) {
+  const paths = ['/', ...['ExportDialog', 'SettingsStorageDialog'].map(
+    (module) => `/assets/${module}-${version.repeat(8)}.js`,
+  )]
+  const entries = Object.fromEntries(paths.map((path) => [
+    path, 'sha256-' + createHash('sha256').update(version + path).digest('base64'),
+  ]))
+  const script = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')
+    .replace('__BUILD_HASH__', version.repeat(64))
+    .replace('/* precache */ {}', JSON.stringify(entries))
+  return { script, entries, paths }
+}
+
+test('online navigation while a new build waits serves the installed shell and lazy chunks', async () => {
+  const caches = storage()
+  const a = build('a'), b = build('b')
+  const active = worker(a.script, caches, async () => new Response(b.entries['/']))
+  await active.dispatch('install')
+  await active.dispatch('activate')
+  await worker(b.script, caches).dispatch('install')
+  for (const path of ['/', '/index.html', '/?project=reopen']) {
+    assert.equal(await (await active.request(path, { mode: 'navigate' })).text(), a.entries['/'])
+  }
+  for (const path of a.paths.slice(1)) assert.equal(await (await active.request(path)).text(), a.entries[path])
+})
+
+test('after activation both tabs can lazy-load offline and only two activated releases survive', async () => {
+  const caches = storage()
+  const a = build('a'), b = build('b'), c = build('c')
+  const old = worker(a.script, caches)
+  await old.dispatch('install')
+  await old.dispatch('activate')
+  const waiting = worker(b.script, caches)
+  await waiting.dispatch('install')
+  await waiting.dispatch('message', { data: { type: 'SKIP_WAITING' } })
+  await waiting.dispatch('activate')
+  const active = worker(b.script, caches)
+  assert.equal(await (await active.request('/', { mode: 'navigate' })).text(), b.entries['/'])
+  for (const build of [a, b]) {
+    for (const path of build.paths.slice(1)) {
+      assert.equal(await (await active.request(path)).text(), build.entries[path])
+    }
+  }
+  // An installed release superseded before activation must not displace B.
+  const skipped = worker(build('d').script, caches)
+  await skipped.dispatch('install')
+  const next = worker(c.script, caches)
+  await next.dispatch('install')
+  await next.dispatch('activate')
+  assert.deepEqual(caches.deleted, [old.name, skipped.name])
+  await assert.rejects(next.request(a.paths[1]), /Offline/)
+  assert.equal(await (await next.request(b.paths[1])).text(), b.entries[b.paths[1]])
 })

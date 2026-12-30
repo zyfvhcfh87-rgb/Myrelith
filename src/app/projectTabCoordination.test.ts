@@ -159,6 +159,25 @@ describe('project recovery coordination', () => {
     tab.dispose()
   })
 
+  test('a channel-only peer still answers ownership queries until the last write drains', async () => {
+    vi.useFakeTimers()
+    const { openChannel, peers } = browsers()
+    const a = coordinateProjectTabs('doc', vi.fn(), { tabId: 'a', openChannel })
+    await vi.runAllTimersAsync()
+    let finish!: () => void
+    a.dispose(new Promise<void>((resolve) => { finish = resolve }))
+    const second = vi.fn()
+    const b = coordinateProjectTabs('doc', second, { tabId: 'b', openChannel })
+    await vi.runAllTimersAsync()
+    expect(second).toHaveBeenCalledExactlyOnceWith('conflict')
+    expect(peers.size).toBe(2)
+    finish()
+    await vi.runAllTimersAsync()
+    expect(second).toHaveBeenLastCalledWith('unavailable')
+    expect(peers.size).toBe(1)
+    b.dispose()
+  })
+
   test('channel-only peers defer to the incumbent and clean up their fallback timers', async () => {
     vi.useFakeTimers()
     const { openChannel, peers } = browsers()

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { clipFromAsset, insertClip, setClipKeyframe, updateClipVisual } from '../domain/operations'
@@ -289,7 +289,7 @@ describe('VisualOverlayControls', () => {
     expect(useDocumentStore.getState().past).toHaveLength(0)
 
     fireEvent.pointerDown(body, { pointerId: 7, clientX: 0, clientY: 0 })
-    commitDocumentEdit(updateClipVisual, selectedClip().id, { opacity: 0.5 })
+    act(() => { commitDocumentEdit(updateClipVisual, selectedClip().id, { opacity: 0.5 }) })
     fireEvent.pointerMove(body, { pointerId: 7, clientX: 100, clientY: 0 })
     fireEvent.pointerUp(body, { pointerId: 7, clientX: 100, clientY: 0 })
 

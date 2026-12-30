@@ -39,6 +39,26 @@ export function browserProjectTabDeps(): ProjectTabDeps {
   }
 }
 
+function projectLockName(documentId: string): string {
+  return `myrelith-project-recovery:${documentId}`
+}
+
+/** Home and quota cleanup must hold the same lock as the editor until commit. */
+export async function withAvailableProjectLock(
+  documentId: string,
+  locks: ProjectTabDeps['locks'],
+  operation: () => Promise<void>,
+): Promise<boolean> {
+  if (!locks) return false
+  let acquired = false
+  await locks.request(projectLockName(documentId), { mode: 'exclusive', ifAvailable: true }, (lock) => {
+    if (!lock) return
+    acquired = true
+    return operation()
+  })
+  return acquired
+}
+
 /**
  * The portable id also covers independent opens of the same file, which can
  * receive different local media bindings. Only a Web Lock grants ownership.
@@ -50,7 +70,7 @@ export function coordinateProjectTabs(
   deps: ProjectTabDeps,
 ): ProjectTabCoordination {
   const { tabId, locks } = deps
-  const name = `myrelith-project-recovery:${documentId}`
+  const name = projectLockName(documentId)
   let channel: Channel | undefined
   try {
     channel = deps.openChannel?.(CHANNEL)
@@ -126,8 +146,13 @@ export function coordinateProjectTabs(
 
   if (channel) {
     channel.onmessage = ({ data }) => {
-      if (disposed || data?.documentId !== documentId
-        || typeof data.tabId !== 'string') return
+      if (data?.documentId !== documentId || typeof data.tabId !== 'string') return
+      // A closing incumbent must still answer until its last write drains.
+      if (owner && (data.type === 'open' || data.type === 'request')) {
+        notify('claimed')
+        return
+      }
+      if (disposed) return
       // A replacement session may still be waiting for this tab's old
       // writes to drain. Its release is relevant even with the same tab id.
       if (data.type === 'released') {
@@ -137,8 +162,7 @@ export function coordinateProjectTabs(
       }
       if (data.tabId === tabId) return
       if (data.type === 'open' || data.type === 'request') {
-        if (owner) notify('claimed')
-        else if (!locks && checking && data.tabId < tabId) conflict()
+        if (!locks && checking && data.tabId < tabId) conflict()
       } else if (data.type === 'claimed' && !locks && (checking || owner)) {
         owner = false
         conflict()
@@ -153,9 +177,9 @@ export function coordinateProjectTabs(
       if (disposed) return
       disposed = true
       clearTimeout(fallbackTimer)
-      if (channel) channel.onmessage = null
       const finish = async () => {
         if (drain) await drain.catch(() => undefined)
+        if (channel) channel.onmessage = null
         release?.()
         // Announce only after the browser has actually relinquished the lock.
         if (pending) await pending

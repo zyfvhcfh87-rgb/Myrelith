@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { evaluateAnimationTrack, resolveClipAnimationAtFrame } from './clipAnimation'
 import { defaultClipVisualSettings } from './clipInspector'
 import { dynamicZoomRequestFromPreset, reverseDynamicZoomRequest } from './dynamicZoom'
@@ -216,6 +216,8 @@ describe('dynamic zoom document operations', () => {
   })
 
   test('rejects document-wide key growth before replacing framing tracks', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const capped = doc(clipWithAnimationKeyframeCount(clip()))
     const next = applyDynamicZoom(
       capped,
@@ -225,6 +227,9 @@ describe('dynamic zoom document operations', () => {
     )
 
     expect(next).toBe(capped)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] applyDynamicZoom rejected: dynamic zoom would exceed the document keyframe budget',
+    )
   })
 
   test('supports stills and rejects text, locked tracks, and animated rotation', () => {

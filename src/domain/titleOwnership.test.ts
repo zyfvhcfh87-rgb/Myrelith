@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { legacyTitleProject, expandedTitleProject, replaceFirstTitleClip } from '../test/titleOwnerFixtures'
 import { scalarKey } from '../test/animationFoundationFixtures'
 import { createProjectFileSnapshot, parseProjectFile, serializeProjectFile, CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
@@ -98,6 +98,8 @@ describe('schema23 title ownership', () => {
   })
 
   test('outer opacity alone is editable and evaluated while incoming ineligible lanes survive', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = replaceFirstTitleClip(expandedTitleProject(), (clip) => ({ ...clip, animation: { ...clip.animation!, tracks: [
       { property: 'position-x', keyframes: [scalarKey(0, 200)] },
       { property: 'crop-left', keyframes: [scalarKey(0, 0.9)] },
@@ -111,9 +113,15 @@ describe('schema23 title ownership', () => {
     expect(updateClipVisual(doc, 'root-text', { transform: { x: 4 } })).toBe(doc)
     expect(setClipKeyframe(doc, 'root-text', 'position-x', scalarKey(0, 12))).toBe(doc)
     expect(setClipKeyframe(doc, 'root-text', 'opacity', scalarKey(0, 0.5))).not.toBe(doc)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] updateClipVisual rejected: expanded title geometry belongs to its elements'],
+      ['[operations] setClipKeyframe rejected: expanded titles expose only outer opacity; edit element geometry'],
+    ])
   })
 
   test('split/trim keep fixed-local ticks, remap copied identities and prohibit media retiming', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = replaceFirstTitleClip(expandedTitleProject(), (clip) => ({ ...clip, animation: { ...clip.animation!, titleTracks: [
       { elementId: 'root-element', propertyVersion: 1, property: 'position-x', keyframes: [scalarKey(-5, -10), scalarKey(120, 200)] },
     ] } }))
@@ -134,6 +142,9 @@ describe('schema23 title ownership', () => {
     expect(duplicated.failure).toBeNull()
     expect(duplicated.project).not.toBe(project)
     expect(() => wire(duplicated.project)).not.toThrow()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] retimeClip rejected: only timed media clips can be retimed',
+    )
   })
 
   test('usage reads supported and opaque future elements the same, mutable or frozen', () => {

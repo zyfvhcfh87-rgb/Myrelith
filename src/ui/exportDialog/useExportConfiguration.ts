@@ -3,6 +3,7 @@ import {
   DEFAULT_EXPORT_PROFILE,
   EXPORT_PRESETS,
   updateExportProfile,
+  type ExportDestination,
   type ExportProfile,
   type ExportSelectionId,
 } from '../../domain/exportProfile'
@@ -134,7 +135,8 @@ export function useExportConfiguration(
   const [customCapabilityState, setCustomCapabilityState] =
     useState<Readonly<CustomCapabilityState> | null>(null)
   const [advancedDraftsValid, setAdvancedDraftsValid] = useState(true)
-  const [deliveryKind, setDeliveryKind] = useState<DeliveryKindUi>('video')
+  const [deliveryKind, setProduct] = useState<DeliveryKindUi>('video')
+  const [deliveryDestination, setDeliveryDestination] = useState<ExportDestination | null>(null)
   const [chapterMode, setChapterMode] = useState<ChapterMode>('off')
   const [pngPrefix, setPngPrefix] = useState('frame')
   const [pngOverwrite, setPngOverwrite] = useState(false)
@@ -211,6 +213,7 @@ export function useExportConfiguration(
   ): void => {
     invalidatePluginPreparation('plugin-export-profile-changed')
     setPluginBlock(null)
+    setDeliveryDestination(null)
     setSelectionId(nextSelectionId)
     setAdvancedDraftsValid(true)
     setError(null)
@@ -225,7 +228,8 @@ export function useExportConfiguration(
     setCustomCapabilityState(null)
     setCustomProfile(profile)
     setSelectionId('custom')
-    setDeliveryKind('video')
+    setDeliveryDestination(null)
+    setProduct('video')
     setError(null)
     setFilePickerMessage(null)
   }, [invalidatePluginPreparation, setError, setFilePickerMessage, setPluginBlock])
@@ -236,22 +240,16 @@ export function useExportConfiguration(
     if (isDeliveryProfile(profile)) {
       invalidatePluginPreparation('plugin-export-profile-changed')
       setPluginBlock(null)
-      setDeliveryKind(profile.kind)
+      setProduct(profile.kind)
       setChapterMode(profile.chapters.mode)
       if (profile.kind === 'image-sequence') {
         setPngPrefix(profile.fileNamePrefix)
         setPngOverwrite(profile.overwriteExisting)
         setPngDestination(profile.destination)
-      } else if (profile.kind === 'audio-only') {
-        setAudioContainer(profile.container)
-        setCustomProfile(updateExportProfile(customProfile, {
-          destination: profile.destination,
-        }))
       } else {
-        setAlphaCodec(profile.videoCodec)
-        setCustomProfile(updateExportProfile(customProfile, {
-          destination: profile.destination,
-        }))
+        setDeliveryDestination(profile.destination)
+        if (profile.kind === 'audio-only') setAudioContainer(profile.container)
+        else setAlphaCodec(profile.videoCodec)
       }
       setError(null)
       setFilePickerMessage(null)
@@ -259,7 +257,6 @@ export function useExportConfiguration(
     }
     selectCustomProfile(profile)
   }, [
-    customProfile,
     invalidatePluginPreparation,
     selectCustomProfile,
     setError,
@@ -331,6 +328,16 @@ export function useExportConfiguration(
     activeProfile = null
   }
 
+  // The destination editor lives under video. When returning there, show
+  // the preset's actual destination so an explicit change can replace it.
+  function setDeliveryKind(kind: DeliveryKindUi): void {
+    if (kind === 'video' && deliveryDestination && deliveryDestination !== displayProfile.destination) {
+      selectCustomProfile(updateExportProfile(displayProfile, { destination: deliveryDestination }))
+    } else {
+      setProduct(kind)
+    }
+  }
+
   // Progress re-renders this dialog every animation frame while exporting.
   // The derivations below depend only on settings/project snapshots (and
   // displayProfile is always a stable preset, snapshot, or state reference),
@@ -342,12 +349,15 @@ export function useExportConfiguration(
     audioContainer,
     alphaCodec,
     chapterMode,
-    videoAudio: displayProfile,
+    videoAudio: deliveryDestination && deliveryKind !== 'video'
+      ? updateExportProfile(displayProfile, { destination: deliveryDestination })
+      : displayProfile,
   }), [
     alphaCodec,
     audioContainer,
     chapterMode,
     deliveryKind,
+    deliveryDestination,
     displayProfile,
     pngDestination,
     pngOverwrite,
@@ -454,17 +464,8 @@ export function useExportConfiguration(
       return
     }
     let cancelled = false
-    const settings = deliverySettings(deliveryKind, {
-      pngPrefix,
-      pngOverwrite,
-      pngDestination,
-      audioContainer,
-      alphaCodec,
-      chapterMode,
-      videoAudio: profileForSelectionFallback(selectionId, customProfile),
-    })
     void loadExportCapabilities()
-      .then((controller) => controller.checkCurrentExportSettings(settings))
+      .then((controller) => controller.checkCurrentExportSettings(builtDelivery))
       .then((result) => {
         if (!cancelled) {
           setDeliveryCapability({
@@ -484,17 +485,7 @@ export function useExportConfiguration(
     return () => {
       cancelled = true
     }
-  }, [
-    deliveryKind,
-    pngPrefix,
-    pngOverwrite,
-    pngDestination,
-    audioContainer,
-    alphaCodec,
-    chapterMode,
-    selectionId,
-    customProfile,
-  ])
+  }, [deliveryKind, builtDelivery])
 
   useEffect(() => {
     if (selectionId !== 'custom') {
