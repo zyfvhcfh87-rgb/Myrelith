@@ -764,3 +764,40 @@
     transition: none;
   }
 }
+
+/* Multi-tab recovery notice. Keep the editor's measured viewport below it. */
+.multi-tab-conflict {
+  box-sizing: border-box;
+  min-width: 720px;
+  height: 52px;
+  padding: 4px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #382917;
+  color: #ffe2ab;
+  border-bottom: 1px solid #996a33;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.multi-tab-conflict button {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid #ecb861;
+  border-radius: 6px;
+  background: #ffda92;
+  color: #35220d;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.multi-tab-conflict button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.multi-tab-conflict + .app-shell {
+  height: calc(100dvh - 52px);
+}
