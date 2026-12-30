@@ -165,13 +165,20 @@ export async function proveProductionTitleWorker() {
         for (const frame of [0, 12, 5]) {
           const result = await bridge.renderFrame(planner.planFrame(frame), 'seek')
           if (result.status !== 'drawn' || result.missingClipIds.length) throw new Error(JSON.stringify(result))
-          await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
           const capture = new OffscreenCanvas(profile.outputWidth, profile.outputHeight), ctx = capture.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true })!
           try {
-            ctx.drawImage(canvas, 0, 0)
             const expected = await renderTitleProof(project, frame, quality, productionCanvas)
-            const { differingBytes, maximumDelta } = compareTitleProof(expected, { ...expected, rgba: ctx.getImageData(0, 0, capture.width, capture.height).data })
-            rows.push({ nested, frame, quality, differingBytes, maximumDelta, referenceContextsMatch: matchesContexts(expected, true) })
+            // Worker completion precedes presentation on the transferred HTML
+            // canvas. Sample the same seek until it appears, without redrawing.
+            const deadline = performance.now() + 2_000
+            let difference
+            do {
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+              ctx.clearRect(0, 0, capture.width, capture.height)
+              ctx.drawImage(canvas, 0, 0)
+              difference = compareTitleProof(expected, { ...expected, rgba: ctx.getImageData(0, 0, capture.width, capture.height).data })
+            } while (difference.differingBytes && performance.now() < deadline)
+            rows.push({ nested, frame, quality, differingBytes: difference.differingBytes, maximumDelta: difference.maximumDelta, referenceContextsMatch: matchesContexts(expected, true) })
           } finally { capture.width = capture.height = 0 }
         }
       }

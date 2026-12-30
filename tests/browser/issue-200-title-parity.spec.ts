@@ -1,5 +1,25 @@
-import { expect, test, type Page } from '@playwright/test'
-import { writeFile } from 'node:fs/promises'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { relative, sep } from 'node:path'
+
+const baselineCommit = 'ce91074c276ca6892a74addb7dd673b9a19c7eeb'
+
+async function legacySource(info: TestInfo) {
+  // A shallow checkout can use the separately archived Issue 200 evidence.
+  // Otherwise extract the pinned source in this test's own output directory.
+  if (spawnSync('git', ['cat-file', '-e', baselineCommit]).status !== 0) {
+    test.skip(!existsSync('.tmp/issue200-baseline/src/pipeline/render.ts'),
+      'Legacy title comparison requires Git history containing ' + baselineCommit + ' or .tmp/issue200-baseline')
+    return '/.tmp/issue200-baseline/src'
+  }
+  const directory = info.outputPath('baseline')
+  await mkdir(directory, { recursive: true })
+  const archive = execFileSync('git', ['archive', baselineCommit, 'src'], { maxBuffer: 32 * 1024 * 1024 })
+  execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive })
+  return '/' + relative(process.cwd(), directory).split(sep).join('/') + '/src'
+}
 
 function problems(page: Page) {
   const errors: string[] = []
@@ -15,12 +35,12 @@ function exact(value: Comparison | null, label: string) {
 test('unchanged baseline, compact text, actual Upgrade, worker and finite export have exact pixels and line breaks', async ({ page, browser }, info) => {
   test.setTimeout(240_000)
   const errors = problems(page); await page.goto('/')
-  const rows = await page.evaluate(async () => {
-    const client = '/src/test/titleRenderProofClient.ts', renderer = '/.tmp/issue200-baseline/src/pipeline/render.ts', planner = '/.tmp/issue200-baseline/src/domain/videoCompositionPlan.ts'
+  const rows = await page.evaluate(async (source) => {
+    const client = '/src/test/titleRenderProofClient.ts', renderer = source + '/pipeline/render.ts', planner = source + '/domain/videoCompositionPlan.ts'
     const { proveTitleLegacyMatrix } = await import(client)
     return proveTitleLegacyMatrix({ compositeFrame: (await import(renderer)).compositeFrame, createVideoCompositionPlanner: (await import(planner)).createVideoCompositionPlanner })
-  })
-  await writeFile(info.outputPath('legacy-pixel-matrix.json'), JSON.stringify({ baseline: 'ce91074c276ca6892a74addb7dd673b9a19c7eeb', browser: browser.version(), platform: process.platform, arch: process.arch, rows, errors }, null, 2))
+  }, await legacySource(info))
+  await writeFile(info.outputPath('legacy-pixel-matrix.json'), JSON.stringify({ baseline: baselineCommit, browser: browser.version(), platform: process.platform, arch: process.arch, rows, errors }, null, 2))
   for (const row of rows) {
     const label = `${row.family}/${row.case}/${row.quality}`
     for (const field of ['baseline', 'upgrade', 'productionBaseline', 'productionUpgrade', 'worker', 'export'] as const) exact(row[field], `${label}/${field}`)
@@ -54,10 +74,10 @@ test('production render bridge presents title pixels through replacement, resize
 
 test('compact imported mask animation keeps baseline pixels and refuses a destructive Upgrade', async ({ page }, info) => {
   const errors = problems(page); await page.goto('/')
-  const rows = await page.evaluate(async () => {
-    const client = '/src/test/titleRenderProofClient.ts', renderer = '/.tmp/issue200-baseline/src/pipeline/render.ts', planner = '/.tmp/issue200-baseline/src/domain/videoCompositionPlan.ts'
+  const rows = await page.evaluate(async (source) => {
+    const client = '/src/test/titleRenderProofClient.ts', renderer = source + '/pipeline/render.ts', planner = source + '/domain/videoCompositionPlan.ts'
     return (await import(client)).proveLegacyMaskAnimation({ compositeFrame: (await import(renderer)).compositeFrame, createVideoCompositionPlanner: (await import(planner)).createVideoCompositionPlanner })
-  })
+  }, await legacySource(info))
   await writeFile(info.outputPath('legacy-mask-pixels.json'), JSON.stringify({ rows, errors }, null, 2))
   for (const row of rows) { exact(row.baseline, `${row.family}/${row.quality}/${row.frame}`); expect(row.preserved).toBe(true); expect(row.reason).toMatch(/could change stored source-effect animation/) }
   expect(rows).toHaveLength(54); expect(errors).toEqual([])

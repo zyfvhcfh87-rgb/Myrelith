@@ -22,6 +22,8 @@
   min-height: 24px;
 }
 
+.multicam-controls-heading button,
+.title-inspector button,
 .inspector-reset,
 .inspector-field input,
 .inspector-field select,

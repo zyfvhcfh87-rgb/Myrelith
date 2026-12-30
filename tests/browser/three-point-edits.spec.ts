@@ -130,10 +130,12 @@ test('exposes targeting, insert/overwrite, and focused-monitor In marks', async 
     contentType: 'image/png',
   })
 
-  await page.setViewportSize({ width: 720, height: 800 })
-  await expect(page.getByRole('button', { name: 'target track V2' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Insert edit' })).toBeVisible()
-  await expectTransportGroupsNotToOverlap(page)
+  for (const width of [1081, 821, 720]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.getByRole('button', { name: 'target track V2' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Insert edit' })).toBeVisible()
+    await expectTransportGroupsNotToOverlap(page)
+  }
 
   expect(problems, problems.join('\n')).toEqual([])
 })

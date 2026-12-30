@@ -527,8 +527,18 @@ export default function EffectStackInspector({
                       `inspector-effect-enabled-${effect.id}`,
                       (enabled) => store().setEffectEnabled(clip.id, effect.id, enabled),
                     )}
-                    <ColorGradingFields target={{ kind: 'clip', sequenceId: doc.id, clipId: clip.id }} effect={effect} disabled={locked}
-                      animation={(parameter) => <ColorGradingAnimation target={{ kind: 'clip', sequenceId: doc.id, clipId: clip.id }} effect={effect} parameter={parameter} />} />
+                    <ColorGradingFields
+                      target={{ kind: 'clip', sequenceId: doc.id, clipId: clip.id }}
+                      effect={effect}
+                      disabled={locked}
+                      animation={clip.text === undefined ? (parameter) => (
+                        <ColorGradingAnimation
+                          target={{ kind: 'clip', sequenceId: doc.id, clipId: clip.id }}
+                          effect={effect}
+                          parameter={parameter}
+                        />
+                      ) : undefined}
+                    />
                     <SpatialFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />
                     {editableColor && <ColorFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />}
                     {editableMask && <MaskFields clip={clip} effect={effect} playheadFrame={playheadFrame} locked={locked} />}

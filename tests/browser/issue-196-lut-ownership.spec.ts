@@ -16,7 +16,7 @@ test('local 1D and native 33-cube workers produce portable, undoable tables with
     const { colorLutController } = await import(controllerPath)
     const { useColorLutImportStore } = await import(importPath)
     const { useDocumentStore } = await import(documentPath)
-    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile } = await import(filePath)
+    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile, CURRENT_PROJECT_FORMAT_VERSION, CURRENT_TIMELINE_SCHEMA_VERSION } = await import(filePath)
     async function imported(content: string) {
       const state = useDocumentStore.getState(), history = state.past.length
       colorLutController.begin(new File([content], 'local.cube'), { sequenceId: state.activeSequenceId, kind: 'master' })
@@ -46,13 +46,17 @@ test('local 1D and native 33-cube workers produce portable, undoable tables with
     // The only input to reopening is the portable text; no source File is retained.
     const loaded = parseProjectFile(serialized)
     state.setProject(loaded)
-    return { format: loaded.formatVersion, schema: loaded.sequences[0].schemaVersion,
+    return { currentFormat: CURRENT_PROJECT_FORMAT_VERSION, currentSchema: CURRENT_TIMELINE_SCHEMA_VERSION,
+      format: loaded.formatVersion, schema: loaded.sequences[0].schemaVersion,
       sizes: loaded.colorLuts.map((entry: { size: number }) => entry.size),
       sameData: serializeProjectFile(createProjectFileSnapshot(loaded, [])) === serialized,
       history: useDocumentStore.getState().past.length, serializedCharacters: serialized.length,
       digest: [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized)))].join(',') }
   })
-  expect(result).toMatchObject({ format: 8, schema: 21, sizes: [2, 33], sameData: true, history: 0 })
+  expect(result).toMatchObject({
+    format: result.currentFormat, schema: result.currentSchema,
+    sizes: [2, 33], sameData: true, history: 0,
+  })
   expect(result.serializedCharacters).toBeLessThan(2_000_000)
   await expect(page.getByRole('button', { name: 'Commands' })).toBeVisible()
   expect(await page.locator('vite-error-overlay').count()).toBe(0)

@@ -38,6 +38,7 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
       ALL_FORMATS,
       AudioBufferSink,
       BlobSource,
+      EncodedPacketSink,
       Input,
     } = await import(mediabunnyPath)
 
@@ -401,6 +402,7 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
         let duration = 0
         let videoDuration = 0
         let audioDuration = 0
+        let lastPacketStart = 0
         try {
           const [videoTrack, audioTrack] = await Promise.all([
             input.getPrimaryVideoTrack(),
@@ -425,6 +427,9 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
           duration = await input.computeDuration()
           videoDuration = videoTrack ? await videoTrack.computeDuration() : 0
           audioDuration = await audioTrack.computeDuration()
+          const last = await new EncodedPacketSink(audioTrack).getPacket(Infinity)
+          if (!last) throw new Error('Exported audio has no packets')
+          lastPacketStart = Math.round(last.timestamp * sampleRate)
         } finally {
           input.dispose()
         }
@@ -435,6 +440,7 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
           duration,
           videoDuration,
           audioDuration,
+          lastPacketStart,
         }
       }
 
@@ -444,7 +450,23 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
         tracks: doc.tracks.filter((item: { id: string }) =>
           item.id === 'V1' || item.id === trackId),
       })
-      const combined = await exportAndDecode(doc)
+      // Check the exact PCM schedule at the real encoder boundary. Some native
+      // AAC encoders emit additional complete packets when flushed.
+      const encode = AudioEncoder.prototype.encode
+      let submittedSamples = 0
+      let combined
+      try {
+        AudioEncoder.prototype.encode = function (data) {
+          if (Math.round(data.timestamp * sampleRate / 1_000_000) !== submittedSamples) {
+            throw new Error('Non-contiguous encoder input')
+          }
+          submittedSamples += data.numberOfFrames
+          encode.call(this, data)
+        }
+        combined = await exportAndDecode(doc)
+      } finally {
+        AudioEncoder.prototype.encode = encode
+      }
       const slowExport = await exportAndDecode(isolatedDoc('A1'))
       const fastExport = await exportAndDecode(isolatedDoc('A2'))
       const rampExport = await exportAndDecode(isolatedDoc('A3'))
@@ -493,6 +515,9 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
         duration: combined.duration,
         videoDuration: combined.videoDuration,
         audioDuration: combined.audioDuration,
+        lastPacketStart: combined.lastPacketStart,
+        submittedSamples,
+        sampleRate,
         decodedThroughSample: combined.decodedThroughSample,
         combinedRms: rms(combined.pcm),
         slowSpeech: speechMetrics(slowExport.pcm),
@@ -535,9 +560,14 @@ test('ramped speech and music share real playback/export ownership', async ({ pa
     audibleAfter: true,
   })
   expect(result.exportBytes).toBeGreaterThan(1_000)
-  expect(result.duration).toBeCloseTo(result.expectedDuration, 3)
   expect(result.videoDuration).toBeCloseTo(result.expectedDuration, 3)
-  expect(result.audioDuration).toBeCloseTo(result.expectedDuration, 3)
+  expect(result.submittedSamples).toBe(result.expectedSamples)
+  // MP4 derives each delta from the next timestamp. A zero-duration flush
+  // packet can extend the track to its start, at most three AAC packets here.
+  const expectedEnd = Math.max(result.expectedSamples, result.lastPacketStart)
+  expect(expectedEnd - result.expectedSamples).toBeLessThan(3 * 1_024)
+  expect(Math.round(result.audioDuration * result.sampleRate)).toBe(expectedEnd)
+  expect(Math.round(result.duration * result.sampleRate)).toBe(expectedEnd)
   expect(result.decodedThroughSample).toBe(result.expectedSamples)
   expect(result.combinedRms).toBeGreaterThan(0.01)
   for (const speech of [result.slowSpeech, result.fastSpeech]) {

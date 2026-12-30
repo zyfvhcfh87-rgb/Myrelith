@@ -15,7 +15,7 @@ async function numeric(page: Page, parameter: string, value: string) {
 }
 async function setup(page: Page, shape = 'rectangle') {
   await gradingProject(page)
-  await expect(page).toHaveURL('http://127.0.0.1:5198/')
+  await expect(page).toHaveURL('/')
   await expect(page).toHaveTitle(/Myrelith/i)
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
   await page.getByRole('button', { name: `Add ${shape === 'bezier' ? 'Bezier' : shape} mask`, exact: true }).click()

@@ -62,7 +62,8 @@ test('LUT import, curve points, wheel gestures, keyboard and undo are usable in 
   const keyed = await gradingSnapshot(page)
   expect(keyed.project.sequences[0].tracks[0].clips[0].effects.at(-1).params.liftR).toBeCloseTo(4 / 300)
   await wheels.getByText('Gain B animation', { exact: true }).click()
-  await wheels.getByRole('button', { name: 'Animate Gain B', exact: true }).click()
+  await wheels.getByRole('button', { name: 'Open Gain B animation', exact: true }).click()
+  await page.getByRole('button', { name: 'Set key at playhead', exact: true }).click()
   await page.evaluate(async () => { const t = '/src/state/transportStore.ts'; (await import(t)).useTransportStore.getState().setPlayheadFrame(10) })
   await gainB.fill('0.8'); await gainB.press('Enter')
   const animated = await gradingSnapshot(page), clip = animated.project.sequences[0].tracks[0].clips[0]
@@ -123,7 +124,8 @@ test('native 33 LUT reuse, adjustment animation and static text/bus controls pre
   await adjustment.getByRole('spinbutton', { name: 'Lift R', exact: true }).fill('0.2')
   await adjustment.getByRole('spinbutton', { name: 'Lift R', exact: true }).press('Enter')
   await adjustment.getByText('Lift R animation', { exact: true }).click()
-  await adjustment.getByRole('button', { name: 'Animate Lift R', exact: true }).click()
+  await adjustment.getByRole('button', { name: 'Open Lift R animation', exact: true }).click()
+  await page.getByRole('button', { name: 'Set key at playhead', exact: true }).click()
   const state = await gradingSnapshot(page), item = state.project.sequences[0].tracks[1].adjustments[0]
   expect(item.animation.effectTracks[0]).toMatchObject({ parameter: 'liftR', keyframes: [{ frame: 1, value: 0.2, easing: { type: 'linear' } }] })
   await page.evaluate(async () => {
