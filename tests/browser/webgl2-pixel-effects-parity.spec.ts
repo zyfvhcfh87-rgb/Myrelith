@@ -18,6 +18,8 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
     const { parseCube, portableColorLut } = await import(lutModule)
     const { DEFAULT_COLOR_CURVES } = await import(curvesModule)
     const { DEFAULT_COLOR_WHEELS } = await import(wheelsModule)
+    const presentationModule = '/src/domain/presentationProfile.ts'
+    const { fullResolutionPresentationProfile } = await import(presentationModule)
     const { compositeFrame } = await import(renderModule)
     const { attributeClip } = await import(fixtureModule)
     const { createTimelineDoc, DEFAULT_PROJECT_SETTINGS } = await import(settingsModule)
@@ -67,6 +69,8 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
       const narrow = ['LUT_1D_SIZE 4096', 'DOMAIN_MIN 0.50196 0 0', 'DOMAIN_MAX 0.501962 1 1']
       for (let i = 0; i < 4096; i++) narrow.push([i % 2, i / 4095, 1 - i / 4095].join(' '))
       runtime.setCatalog([
+        portableColorLut('half', 'Half threshold', parseCube('LUT_3D_SIZE 2\n' + '0.49999999 0.49999999 0.49999999\n'.repeat(8))),
+        portableColorLut('step', 'Step', parseCube('LUT_1D_SIZE 2\nDOMAIN_MIN 0.499 0.499 0.499\nDOMAIN_MAX 0.501 0.501 0.501\n0 0 0\n1 1 1')),
         portableColorLut('narrow', 'Narrow domain', parseCube(narrow.join('\n'))),
         portableColorLut('linear', 'Linear', parseCube('LUT_1D_SIZE 4\nDOMAIN_MIN 0.1 -0.12 0\nDOMAIN_MAX 0.9 1 1\n-0.1 0.1 0.2\n0.35 0.31 0.55\n0.55 0.83 0.61\n1.2 0.95 0.91')),
         portableColorLut('tetra', 'Tetrahedral', parseCube(rows.join('\n'))),
@@ -83,7 +87,7 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
         correct: [correct], curves: [curves], wheels: [wheels], channels: [curves, wheels],
         linear: [lut('linear')], narrow: [lut('narrow')], tetrahedral: [lut('tetra')], ties: [lut('corners')],
         blur: [blur(3)], blurMax: [blur(32)], sharpen: [sharpen], vignette: [vignette],
-        chain: [correct, curves, wheels, lut('linear'), lut('tetra'), blur(3), sharpen, vignette],
+        chain: [correct, curves, wheels, lut('linear'), blur(3), sharpen, vignette, lut('tetra')],
       }
       for (const partial of [false, true]) {
         pattern(partial)
@@ -113,9 +117,9 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
       doc.tracks[1].adjustments = [{ id: 'adjustment', kind: 'adjustment', enabled: true, name: 'Grade', opacity: 0.73,
         timelineRange: { startFrame: 0, durationFrames: 60 }, animation: { tracks: [], effectTracks: [] }, effects: [descriptor('d', lut('tetra'))] }]
       doc.masterVideoEffects = [descriptor('e', vignette)]
-      const plan = videoCompositionPlanAtFrame(doc, 0, new Map())
-      const grading = { runtime, context: runtime.context, check: () => {}, policy: 'fail' }
-      const composite = async (accelerated: boolean) => {
+      const grading = { runtime, context: runtime.context, check: () => {} }
+      const composite = async (accelerated: boolean, frameDoc = doc, exporting = false) => {
+        const framePlan = videoCompositionPlanAtFrame(frameDoc, 0, new Map())
         const leg = surface(), group = surface(), output = surface()
         let reads = 0, writes = 0
         for (const { ctx } of [leg, group]) {
@@ -123,11 +127,44 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
           ctx.getImageData = (...args) => { reads++; return get(...args) }
           ctx.putImageData = (image, dx, dy) => { writes++; put(image, dx, dy) }
         }
-        const report = await compositeFrame(doc, plan, output.ctx, { getFrame: async () => bitmap },
-          { get: () => ({ leg, group }), pixelEffectsGpu: accelerated ? gpu : undefined }, undefined, null, null, grading)
+        const report = await compositeFrame(frameDoc, framePlan, output.ctx, { getFrame: async () => bitmap },
+          { get: () => ({ leg, group }), pixelEffectsGpu: accelerated ? gpu : undefined },
+          exporting ? fullResolutionPresentationProfile(frameDoc, 'export') : undefined,
+          null, null, { ...grading, policy: exporting ? 'fail' : 'bypass' })
         if (report.missing.length || !report.drawn.includes('picture')) throw new Error('Missing fixture')
         return { reads, writes, data: read(output).data }
       }
+      // Binary64 rounds 0.49999999 to byte 127. Float32 rounds it to 128,
+      // which the second LUT turns into white instead of black.
+      const threshold = ['half', 'step'].map((lutId) => ({ kind: 'cube-lut', params: { lutId, strength: 1 } }))
+      const thresholdDoc = structuredClone(doc)
+      thresholdDoc.tracks[0].clips[0].effects = threshold.map((effect, i) => descriptor('threshold-' + i, effect))
+      thresholdDoc.tracks[0].videoEffects = []
+      thresholdDoc.tracks[1].adjustments = []
+      thresholdDoc.masterVideoEffects = []
+      const oracle = await composite(false, thresholdDoc)
+      if (!oracle.data.every((byte, i) => byte === (i % 4 === 3 ? 255 : 0))) throw new Error('Expected black CPU oracle')
+      for (const exporting of [false, true]) {
+        const rendered = await composite(true, thresholdDoc, exporting)
+        if (rendered.reads !== 1 || rendered.writes !== 1) throw new Error('Expected one CPU fallback')
+        compare(exporting ? 'threshold-export' : 'threshold-preview', rendered.data, oracle.data)
+      }
+      // The same lookup chain can also cross the clip/track surface boundary.
+      thresholdDoc.tracks[0].videoEffects = [thresholdDoc.tracks[0].clips[0].effects.pop()]
+      const busOracle = await composite(false, thresholdDoc)
+      for (const exporting of [false, true]) {
+        const rendered = await composite(true, thresholdDoc, exporting)
+        compare(exporting ? 'threshold-track-export' : 'threshold-track-preview', rendered.data, busOracle.data)
+      }
+      // Preserve coverage of the original mixed chain, including the spatial
+      // stages after tetrahedral interpolation that now require CPU rounding.
+      const mixed = [correct, curves, wheels, lut('linear'), lut('tetra'), blur(3), sharpen, vignette]
+      const mixedDoc = structuredClone(thresholdDoc)
+      mixedDoc.tracks[0].videoEffects = []
+      mixedDoc.tracks[0].clips[0].effects = mixed.map((effect, i) => descriptor('mixed-' + i, effect))
+      const mixedCpu = await composite(false, mixedDoc)
+      const mixedFallback = await composite(true, mixedDoc)
+      compare('mixed-fallback', mixedFallback.data, mixedCpu.data)
       const cpu = await composite(false), fast = await composite(true)
       compare('composite', fast.data, cpu.data)
       const gl = canvas.getContext('webgl2')!
@@ -149,7 +186,7 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
   expect(result.io).toEqual([[4, 4], [0, 0], [4, 4]])
   expect(result.ledger).toEqual({ disposed: true, surfaceBytes: 0, lookupBytes: 0, entries: 0 })
   for (const [name, delta] of Object.entries(result.deltas)) {
-    const exact = /curves|wheels|channels|fallback/.test(name)
+    const exact = /curves|wheels|channels|fallback|threshold/.test(name)
     expect(delta.alpha, name).toBe(0)
     expect(delta.rgb, name).toBeLessThanOrEqual(exact ? 0 : /blur|chain/.test(name) ? 2 : 1)
   }

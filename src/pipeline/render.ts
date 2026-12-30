@@ -35,7 +35,7 @@
  *   ordered plan; this compositor never reconstructs groups by adjacency.
  */
 
-import { ColorGradingExecutionError, type ColorGradingFrame } from './colorGradingRuntime'
+import { ColorGradingCancelledError, ColorGradingExecutionError, type ColorGradingFrame } from './colorGradingRuntime'
 import { colorGradingPlanError, colorGradingPlanNeedsPixels } from '../domain/colorGradingBudget'
 import { videoPixelWorkBudget } from '../domain/videoPixelWorkBudget'
 import { renderWorkSurfaceBudget } from '../domain/renderSurfaceBudget'
@@ -66,6 +66,7 @@ import {
   rethrowVideoEffectStageExecutionError,
   orderedPixelSurfaces,
   requiresPixelEffects,
+  requiresCpuLutComposition,
   applyPlannedEffectsToSurface,
   applyPixelEffectsToSurface,
   compositePostCompositeAdjustment,
@@ -156,11 +157,29 @@ async function compositeAdmittedFrame(
   background: CompositeBackground = 'opaque',
 ): Promise<CompositeResult> {
   const gradingContext = grading?.context ?? EMPTY_COLOR_GRADING_CONTEXT
+  // Retain the strict export policy even when this frame has no grading
+  // pixels and can release its grading owner below.
+  const strict = presentation?.reason === 'export' || grading?.policy === 'fail'
+    || videoEffectStageExecutor?.bypassPolicy === 'fail'
   const gradingPixels = colorGradingPlanNeedsPixels(plan, gradingContext)
+  let pixelsAvailable = true
+  if (gradingPixels) {
+    try {
+      pixelsAvailable = supportsCanvasEffectPixels(transitionSurfaceProvider.get().leg.ctx)
+    } catch (cause) {
+      rethrowVideoEffectStageExecutionError(cause)
+      throw new VideoEffectStageExecutionError('Could not acquire grading surfaces.', cause)
+    }
+  }
   const gradingError = colorGradingPlanError(plan, presentation?.outputWidth ?? doc.width, presentation?.outputHeight ?? doc.height,
-    gradingContext, grading?.policy ?? 'fail', !gradingPixels || supportsCanvasEffectPixels(transitionSurfaceProvider.get().leg.ctx))
+    gradingContext, grading?.policy ?? 'fail', pixelsAvailable)
   if (gradingError) throw new ColorGradingExecutionError(gradingError)
   if (!gradingPixels) { grading?.runtime.clearCache(); grading = undefined }
+  if (grading && transitionSurfaceProvider.pixelEffectsGpu && requiresCpuLutComposition(plan, grading)) {
+    transitionSurfaceProvider.pixelEffectsGpu.releaseStorage()
+    const owner = transitionSurfaceProvider
+    transitionSurfaceProvider = { get: () => owner.get() }
+  }
   // Phase 1 — collect what needs pixels, bottom-to-top.
   const requests = videoCompositionRequests(plan)
 
@@ -235,9 +254,12 @@ async function compositeAdmittedFrame(
             transitionSurfaceProvider,
             item.adjustment,
             presentationScale,
+            strict,
             grading,
           )
         } catch (e) {
+          if (e instanceof ColorGradingCancelledError || e instanceof VideoEffectStageExecutionError) throw e
+          if (strict) throw new VideoEffectStageExecutionError(`Adjustment "${item.adjustment.id}" failed.`, e)
           rethrowVideoEffectStageExecutionError(e)
           console.warn(
             `[render] applying adjustment "${item.adjustment.id}" failed:`,
@@ -256,6 +278,7 @@ async function compositeAdmittedFrame(
           imagesByRequestKey,
           drawn,
           missing,
+          strict,
           presentationScale,
           lensRemapProvider,
           videoEffectStageExecutor,

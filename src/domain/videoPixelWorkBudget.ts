@@ -12,6 +12,7 @@ import { spatialEffectKind } from './spatialEffectDefinitions'
 import { titleEffectAnimationParameterSpec } from './titleEffectAnimation'
 import { isProceduralTitleClip } from './textOverlay'
 import { resolveVideoBusEffects } from './videoBusStage'
+import { isVisibleTransitionLeg } from './crossfadePlan'
 import type { VideoCompositionPlan } from './videoCompositionPlan'
 
 interface WorkStack {
@@ -71,7 +72,9 @@ export function videoPixelWorkBudget(plan: VideoCompositionPlan, geometry: Pixel
     })
     if (item.kind === 'clip') stacks.push(clipWorkStack(item.request.clip.effects, item.request.effectStagePlan, context))
     else if (item.kind === 'crossfade') {
-      for (const request of item.requests) stacks.push(clipWorkStack(request.clip.effects, request.effectStagePlan, context))
+      for (const request of item.requests) {
+        if (isVisibleTransitionLeg(request)) stacks.push(clipWorkStack(request.clip.effects, request.effectStagePlan, context))
+      }
     } else if (item.kind === 'text' || item.kind === 'title') stacks.push(clipWorkStack(item.clip.effects, item.effectStagePlan, context, true))
     else if (item.kind === 'adjustment') stacks.push({
       stages: resolvePostCompositeEffectStack(item.adjustment.effects, true, context).pixelEffects, plugin: false,

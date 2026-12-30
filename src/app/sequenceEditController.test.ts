@@ -1,4 +1,4 @@
-import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
+import { createProjectFileSnapshot, CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Clip, MediaAsset, TimelineDoc, Track } from '../domain/schema'
 import { useDocumentStore } from '../state/documentStore'
@@ -165,6 +165,34 @@ describe('sequence edits', () => {
     expect(roll(5).executed).toBe(false)
     expect(useDocumentStore.getState().doc).toBe(before)
     expect(useDocumentStore.getState().past).toHaveLength(0)
+  })
+
+  test.each(['video', 'audio'] as const)('rejects a roll past the rounded offline %s duration before history', (shortKind) => {
+    const doc = documentFixture()
+    doc.tracks = (['video', 'audio'] as const).map((kind) => {
+      const durationMicroseconds = kind === shortKind ? 2_001_000 : 3_000_000
+      const stream = { status: 'exact' as const, firstTimestampUs: 0, endTimestampUs: durationMicroseconds }
+      useMediaStore.getState().addAsset({
+        ...sourceAsset(), id: kind, durationMicroseconds, durationFrames: kind === shortKind ? 60 : 90,
+        sourceBounds: { video: stream, audio: stream },
+      })
+      useMediaStore.getState().disconnectAsset(kind)
+      return track(kind + '-track', kind, [
+        { ...clip(kind + '-left', 0, 59), assetId: kind, linkGroupId: 'left' },
+        { ...clip(kind + '-right', 59, 30), assetId: kind, linkGroupId: 'right' },
+      ])
+    })
+    useDocumentStore.getState().setDoc(doc)
+    const before = useDocumentStore.getState()
+    const roll = (rollDeltaFrames: number) => executeSequenceEdit('roll', { playheadFrame: 59, rollDeltaFrames })
+    expect(useMediaStore.getState().assets.size).toBe(0)
+    expect(roll(2).executed).toBe(false)
+    expect(useDocumentStore.getState()).toBe(before)
+    expect(roll(1).executed).toBe(true)
+    const after = useDocumentStore.getState()
+    expect(after.past).toHaveLength(1)
+    expect(after.doc.tracks.map((lane) => lane.clips[0].sourceRange.durationFrames)).toEqual([60, 60])
+    expect(() => createProjectFileSnapshot(after.project, useMediaStore.getState().descriptors.values())).not.toThrow()
   })
 
   test('lift without timeline In/Out stays disabled', () => {

@@ -177,6 +177,22 @@ describe('WebGL2 pixel effects', () => {
     expectReleased()
   })
 
+  test('declines non-final 3D lookups before allocation without retiring the GPU', () => {
+    const { gpu, canvas, createCanvas } = webgl()
+    const runtime = new ColorGradingRuntime()
+    try {
+      runtime.setCatalog([
+        portableColorLut('cube', 'Cube', parseCube('LUT_3D_SIZE 2\n' + '0.49999999 0.49999999 0.49999999\n'.repeat(8))),
+        portableColorLut('linear', 'Linear', parseCube('LUT_1D_SIZE 2\n1 1 1\n0 0 0')),
+      ])
+      for (const next of [lut('linear'), curves, sharpen, blur]) {
+        expect(gpu.render(input, [adjust, lut('cube'), next], geometry, runtime)).toBeNull()
+      }
+      expect(createCanvas).not.toHaveBeenCalled()
+      expect(gpu.render(input, [lut('linear'), lut('cube')], geometry, runtime)).toBe(canvas)
+    } finally { gpu.dispose(); runtime.dispose() }
+  })
+
   test('bounds float textures including staging, and catalog replacement cannot reuse stale LUTs', () => {
     const { gpu, gl, canvas, expectReleased } = webgl()
     const runtime = new ColorGradingRuntime()

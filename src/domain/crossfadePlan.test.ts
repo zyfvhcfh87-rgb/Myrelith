@@ -152,6 +152,36 @@ function visualFixture(durationFrames = 7) {
 }
 
 describe('canonical crossfade planner', () => {
+  test.each(['dip-to-black', 'dip-to-white'] as const)('%s uses only visible video intervals and keeps audio handles independent', (type) => {
+    const from = clip('out', 'a', 0, 60, 0)
+    const to = clip('in', 'b', 60, 60, 0)
+    const seam = { ...transition('dip', from.id, to.id, 3, false), type }
+    const project = doc([track('V1', 'video', [from, to], [seam])])
+    const bounds = catalog([['a', exact([0, 2_000_000])], ['b', exact([0, 2_000_000])]])
+    for (const duration of [1, 3, 4, 119, 120]) {
+      seam.durationFrames = duration
+      const result = resolveCrossfadePlan(project, 'V1', seam.id, bounds)
+      if (result.status !== 'available') throw new Error(result.reason)
+      expect(result.plan.maximumDurationFrames).toBe(120)
+      for (let frame = result.plan.startFrame; frame < result.plan.endFrame; frame++) {
+        for (const leg of crossfadeFrameGroupAt(result.plan, frame)!.requests) {
+          if (leg.weight > 0) expect(leg.sourceFrame).toBe(frame % 60)
+        }
+      }
+    }
+    expect(evaluateCrossfadeUpdate(project, 'V1', seam.id, 3, bounds, seam.audio, 'crossfade'))
+      .toMatchObject({ status: 'unavailable', maximumDurationFrames: 0 })
+    seam.durationFrames = 3
+    seam.audio.enabled = true
+    from.linkGroupId = 'outgoing'
+    to.linkGroupId = 'incoming'
+    project.tracks.push(track('A1', 'audio', [{ ...from, id: 'ao' }, { ...to, id: 'ai' }]))
+    const linked = catalog(['a', 'b'].map((id) => [id, exact([0, 2_000_000], [0, 2_000_000])]))
+    expect(resolveCrossfadePlan(project, 'V1', seam.id, linked)).toMatchObject({
+      status: 'available', plan: { audio: { status: 'unavailable', reason: 'duration-exceeds-audio-capacity' } },
+    })
+  })
+
   test('derives the odd maximum and exact grouped requests without endpoint freezing', () => {
     const fixture = visualFixture(7)
     const resolved = resolveCrossfadePlan(

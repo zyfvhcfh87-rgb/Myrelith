@@ -63,12 +63,8 @@ export function pushProject(
   }
 }
 
-/**
- * Retention usage of the snapshots this store holds as current/past/future.
- * The store never mutates a held snapshot, so an entry stays valid for that
- * object's lifetime; the domain helpers always measure a candidate afresh.
- * Without it every edit re-measured all ~100 history snapshots.
- */
+// Immer can skip descendants of a shallow-frozen array. The budget admits
+// only proven deeply frozen caption trees to the shared history cache.
 export const heldCaptionUsage: CaptionUsageCache = new WeakMap()
 const heldAnimationProjections: AnimationProjectionCache = { paths: new WeakMap(), titles: new WeakMap() }
 

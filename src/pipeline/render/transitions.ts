@@ -1,3 +1,4 @@
+import { isDipTransition, isVisibleTransitionLeg } from '../../domain/crossfadePlan'
 import type { ColorGradingFrame } from '../colorGradingRuntime'
 import type { ClipId, TimelineDoc } from '../../domain/schema'
 import {
@@ -33,6 +34,13 @@ import {
 } from './effects'
 import { correctedSourceForClip, drawClip } from './mediaLayers'
 
+export class TransitionCompositionError extends VideoEffectStageExecutionError {
+  constructor(transitionId: string, cause: unknown) {
+    super(`Could not composite transition "${transitionId}".`, cause)
+    this.name = 'TransitionCompositionError'
+  }
+}
+
 function idsNotIn(left: ClipId[], right: ClipId[]): ClipId[] {
   const seen = new Set(left)
   return right.filter((id) => !seen.has(id))
@@ -50,13 +58,14 @@ export async function compositeTransitionGroup(
   imagesByRequestKey: ReadonlyMap<string, RenderFrameSource | null>,
   drawn: ClipId[],
   missing: ClipId[],
+  strict: boolean,
   presentationScale: { readonly x: number; readonly y: number },
   lensRemapProvider: LensRemapProvider | null | undefined,
   videoEffectStageExecutor: VideoEffectStageExecutor | null | undefined,
   grading?: ColorGradingFrame,
 ): Promise<void> {
   const { requests, transitionType, progress, blendMode, frame: timelineFrame, trackEffects = [] } = item
-  const dip = transitionType === 'dip-to-black' || transitionType === 'dip-to-white'
+  const dip = isDipTransition(transitionType)
   const ready: ClipId[] = []
   const size = surfaceSize(doc, presentationScale)
   let borrowedSurfaces: TransitionSurfaces | null = null
@@ -78,7 +87,7 @@ export async function compositeTransitionGroup(
     })
 
     for (const request of requests) {
-      if (request.opacity <= 0 || request.weight <= 0) continue
+      if (!isVisibleTransitionLeg(request)) continue
       const image = imagesByRequestKey.get(videoCompositionRequestKey(request)) ?? null
       if (!image) {
         missing.push(request.clip.id)
@@ -170,6 +179,7 @@ export async function compositeTransitionGroup(
       } catch (e) {
         rethrowLensRemapUnavailable(e)
         rethrowVideoEffectStageExecutionError(e)
+        if (strict) throw new TransitionCompositionError(item.transitionId, e)
         console.warn(
           `[render] drawing transition clip "${request.clip.id}" failed:`,
           e instanceof Error ? e.message : e,
@@ -186,6 +196,8 @@ export async function compositeTransitionGroup(
   } catch (e) {
     rethrowLensRemapUnavailable(e)
     rethrowVideoEffectStageExecutionError(e)
+    // A solid dip midpoint has no visible clip IDs to mark missing.
+    if (strict || !requests.some(isVisibleTransitionLeg)) throw new TransitionCompositionError(item.transitionId, e)
     console.warn(
       '[render] drawing isolated transition group failed:',
       e instanceof Error ? e.message : e,
@@ -193,7 +205,7 @@ export async function compositeTransitionGroup(
     missing.push(...idsNotIn(
       missing,
       requests
-        .filter((request) => request.opacity > 0 && request.weight > 0)
+        .filter(isVisibleTransitionLeg)
         .map((request) => request.clip.id),
     ))
   } finally {

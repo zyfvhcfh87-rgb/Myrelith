@@ -369,6 +369,15 @@ export class WebGl2PixelEffectsBackend implements PixelEffectsGpuProvider {
     const { surfaceWidth: w, surfaceHeight: h } = geometry
     if (!('width' in source) || source.width !== w || source.height !== h) return null
     if (!runtime && effects.some(isColorGradingPixel)) return null
+    // A 3D lookup interpolates binary64 samples as float32. Even one
+    // rounding step (127 vs 128) can become a full-scale error downstream.
+    // Decline the entire stack while the original Canvas pixels are intact.
+    for (let i = 0; i < effects.length - 1; i++) {
+      const effect = effects[i]
+      if (effect.kind !== 'cube-lut') continue
+      const lookup = runtime!.borrowLookup(effect)
+      if (lookup.kind === 'lut' && lookup.value.kind === '3d') return null
+    }
     const budget = renderWorkSurfaceBudget(w, h, {
       additionalOwnedBytes: pixelEffectsGpuSurfaceBytes(geometry) + (runtime ? COLOR_LUT_LIMITS.runtimeBytes : 0),
       includeExportReadback: this.options.includeExportReadback,

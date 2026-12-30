@@ -677,6 +677,14 @@ function rollPair(
     return null
   }
 
+  // Check both mapped envelopes for each pair, including manually linked
+  // partners on different assets. A valid timestamp need not fit a save.
+  for (const [clip, source] of [[left, leftSource], [right, rightSource]] as const) {
+    if (clip.sourceMode === 'still' || isProceduralTitleClip(clip)) continue
+    const duration = catalog.get(clip.assetId)?.durationFrames
+    if (duration !== undefined && rangeEnd(source) > duration) return null
+  }
+
   const rightAnimation = shiftClipAnimation(clipAnimation(right), -deltaFrames)
   if (!rightAnimation) return null
 

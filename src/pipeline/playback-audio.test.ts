@@ -635,6 +635,35 @@ describe('startTimelineAudioPlayback scheduling', () => {
     await session.stop()
   })
 
+  test('stretched playback preserves leading and interior packet gaps spanning several source blocks', async () => {
+    const clip = makeClip('gap', 0, 10)
+    clip.sourceRange = { startFrame: 0, durationFrames: 20 }
+    clip.sourceTimeMap = {
+      sourceStartTicks: 0, sourceDurationTicks: 20_000_000, rate: { numerator: 2, denominator: 1 },
+    }
+    const doc = makeDoc([makeTrack('A1', 'audio', [clip])], 10)
+    const source = new Float32Array(96_000)
+    source.fill(0.25, 9_600, 19_200)
+    source.fill(-0.5, 33_600)
+    const play = async (intervals: number[][]) => {
+      const h = makePlaybackHarness()
+      h.media.enqueue(clip.assetId, makeCursor(intervals.map(([start, end]) => ({
+        buffer: makePlanarAudioBuffer([source.slice(start, end)], 48_000),
+        timestamp: start / 48_000, duration: (end - start) / 48_000,
+      }))).cursor)
+      const session = await startTimelineAudioPlayback(h.context, doc, 0, h.resolveAsset, {}, h.deps)
+      try {
+        expect(h.output.scheduled).toHaveLength(1)
+        return h.output.scheduled[0].buffer.getChannelData(0)
+      } finally { await session.stop() }
+    }
+    const continuous = await play([[0, 96_000]])
+    const gapped = await play([[9_600, 19_200], [33_600, 96_000]])
+    expect(gapped.some((sample) => sample > 0)).toBe(true)
+    expect(gapped.some((sample) => sample < 0)).toBe(true)
+    expect(gapped.every((sample, i) => sample === continuous[i])).toBe(true)
+  })
+
   test('schedules one exact ramp buffer and silences only the held freeze span', async () => {
     const clip = makeRampedClip()
     const doc = makeDoc([makeTrack('A1', 'audio', [clip])], 10)
@@ -907,6 +936,39 @@ describe('startTimelineAudioPlayback scheduling', () => {
     expect((await cursor.next()).value?.buffer.getChannelData(0)).toEqual(Float32Array.of(1, 1, 1, 0.5))
     expect((await cursor.next()).value?.buffer).toBe(second)
     await cursor.close()
+  })
+
+  test('keeps the output watermark through 32 to 48 kHz changes and trims overlapping native-rate packets', async () => {
+    const { context } = makePlaybackHarness()
+    const packet = (rate: number, start: number, data: number[]) => ({
+      buffer: makePlanarAudioBuffer([Float32Array.from(data)], rate), timestamp: start / 48_000, duration: data.length / rate,
+    })
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      packet(32_000, 0, [1, 1, 1, 1]),
+      packet(48_000, 2, [-1, -1]),
+      packet(48_000, 4, [-1, -1, 2, 3]),
+      packet(32_000, 5, [-1, -1, 4, 5]),
+    ]).cursor, 48_000)
+    try {
+      const result = []
+      for (let step = await cursor.next(); !step.done; step = await cursor.next()) {
+        result.push([Math.round(step.value.timestamp * 48_000), step.value.buffer.length, step.value.buffer.getChannelData(0)[0]])
+      }
+      expect(result).toEqual([[0, 6, 1], [6, 2, 2], [8, 3, 4]])
+    } finally { await cursor.close() }
+  })
+
+  test('interpolates a fractional same-rate timestamp onto the project grid', async () => {
+    const { context } = makePlaybackHarness()
+    const buffer = makePlanarAudioBuffer([Float32Array.of(0, 1, 0)], 48_000)
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      { buffer, timestamp: 0.5 / 48_000, duration: buffer.duration },
+    ]).cursor, 48_000)
+    try {
+      const step = await cursor.next()
+      expect(step.value?.timestamp).toBe(1 / 48_000)
+      expect(step.value?.buffer.getChannelData(0)).toEqual(Float32Array.of(0.5, 0.5, 0))
+    } finally { await cursor.close() }
   })
 
   test('keeps the project-rate resample cursor from walking backward', async () => {

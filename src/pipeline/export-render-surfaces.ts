@@ -43,9 +43,9 @@ export interface ExportRenderSurfaceOptions {
   }>
 }
 
-function shrinkCanvas(canvas: OffscreenCanvas): void {
-  canvas.width = 1
-  canvas.height = 1
+function shrinkCanvas(canvas: OffscreenCanvas, size = 1): void {
+  canvas.width = size
+  canvas.height = size
 }
 
 /**
@@ -115,14 +115,17 @@ export function createExportRenderSurfaces(
     lensBackend?.dispose()
     throw cause
   }
-  const context = canvas.getContext('2d', {
-    colorSpace: 'srgb',
-    ...(options.alpha ? { alpha: true } : {}),
-  })
-  if (!context) {
+  let context: OffscreenCanvasRenderingContext2D | null
+  try {
+    context = canvas.getContext('2d', {
+      colorSpace: 'srgb',
+      ...(options.alpha ? { alpha: true } : {}),
+    })
+    if (!context) throw new Error(`Could not create the ${options.label} 2D context`)
+  } catch (cause) {
     lensBackend?.dispose()
     shrinkCanvas(canvas)
-    throw new Error(`Could not create the ${options.label} 2D context`)
+    throw cause
   }
 
   const pixelEffectsGpu = new WebGl2PixelEffectsBackend({
@@ -144,20 +147,25 @@ export function createExportRenderSurfaces(
           willReadFrequently: true,
           ...(options.alpha ? { alpha: true } : {}),
         }
-        const legCanvas = new OffscreenCanvas(doc.width, doc.height)
-        const legContext = legCanvas.getContext('2d', scratchSettings)
-        const groupCanvas = new OffscreenCanvas(doc.width, doc.height)
-        const groupContext = groupCanvas.getContext('2d', scratchSettings)
-        if (!legContext || !groupContext) {
-          shrinkCanvas(legCanvas)
-          shrinkCanvas(groupCanvas)
-          throw new Error(`Could not create ${options.label} transition 2D contexts`)
+        let legCanvas: OffscreenCanvas | undefined
+        let groupCanvas: OffscreenCanvas | undefined
+        try {
+          legCanvas = new OffscreenCanvas(doc.width, doc.height)
+          const legContext = legCanvas.getContext('2d', scratchSettings)
+          if (!legContext) throw new Error(`Could not create ${options.label} transition 2D contexts`)
+          groupCanvas = new OffscreenCanvas(doc.width, doc.height)
+          const groupContext = groupCanvas.getContext('2d', scratchSettings)
+          if (!groupContext) throw new Error(`Could not create ${options.label} transition 2D contexts`)
+          transitionSurfaces = {
+            leg: { canvas: legCanvas, ctx: legContext as Composite2D },
+            group: { canvas: groupCanvas, ctx: groupContext as Composite2D },
+          }
+          return transitionSurfaces
+        } catch (cause) {
+          if (legCanvas) shrinkCanvas(legCanvas, 0)
+          if (groupCanvas) shrinkCanvas(groupCanvas, 0)
+          throw cause
         }
-        transitionSurfaces = {
-          leg: { canvas: legCanvas, ctx: legContext as Composite2D },
-          group: { canvas: groupCanvas, ctx: groupContext as Composite2D },
-        }
-        return transitionSurfaces
       },
     },
     release: () => {

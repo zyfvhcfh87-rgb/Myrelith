@@ -19,7 +19,7 @@ import type {
 import type { SourceBoundsCatalog } from '../domain/crossfadePlan'
 import { splitClipAtFrame, trimClip } from '../domain/operations'
 import { docDurationFrames } from '../domain/selectors'
-import { createNoiseGateEffect } from '../domain/audioEffectStack'
+import { createNoiseGateEffect, createNoiseReductionEffect, createParametricEqEffect } from '../domain/audioEffectStack'
 import { createTimelineAudioMixPlan } from '../domain/audioMixPlan'
 import {
   audioSampleBoundary,
@@ -1178,6 +1178,27 @@ describe('TimelineAudioMixer selection and mapping', () => {
     for (let i = 200; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]))
     expect(peak).toBeGreaterThan(0.2 * 1.5)
     expect(peak).toBeLessThan(0.2 * 2.4)
+  })
+
+  test.each(['clip', 'track', 'master'])('rejects %s overflow before noise reduction, clamping or writing', async (owner) => {
+    const clip = makeClip('overflow', 0, 1)
+    const track = makeTrack('A1', 'audio', [clip])
+    const doc = makeDoc([track])
+    const eq = createParametricEqEffect('boost')
+    Object.assign(eq.params, { band2Type: 'peak', band2Gain: 24, band2Freq: 1000 })
+    const effects = [eq, createNoiseReductionEffect('clean')]
+    if (owner === 'clip') clip.audioEffects = effects
+    else if (owner === 'track') track.audioEffects = effects
+    else doc.masterAudio = { muted: false, balance: 0, volume: 1, audioEffects: effects }
+    const h = makeSource((_, count) => [
+      Float32Array.from({ length: count }, (_, i) => 1e38 * Math.sin(i * Math.PI / 24)), filled(count, 0),
+    ])
+    const mixer = new TimelineAudioMixer(doc, h.source)
+    const writer = vi.fn(async () => {})
+    try {
+      await expect(mixer.writeFrame(0, writer)).rejects.toThrow(/non-finite sample/)
+      expect(writer).not.toHaveBeenCalled()
+    } finally { await mixer.close() }
   })
 
   test('advances stateful track effects through a silent timeline gap', async () => {

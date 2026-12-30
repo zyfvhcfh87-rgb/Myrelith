@@ -21,7 +21,7 @@ import {
   type AudioClipPlan,
   type PreparedAudioEvent,
 } from './types'
-import { audioBufferPlanes, projectRatePlaybackCursor } from './resampling'
+import { audioBufferPlanes, decodedSampleBoundary, projectRatePlaybackCursor } from './resampling'
 import {
   isTimeStretchedPlaybackPlan,
   isRampedPlaybackPlan,
@@ -36,8 +36,7 @@ interface ClipCursorState {
   stretchSampleRate: number | null
   stretchChunk: StereoPcm | null
   stretchChunkOffset: number
-  stretchSourceTime: number
-  pendingFrameOffset: number
+  stretchSourceSample: number
   done: boolean
 }
 
@@ -153,8 +152,7 @@ export function createClipReader(
         stretchSampleRate: null,
         stretchChunk: null,
         stretchChunkOffset: 0,
-        stretchSourceTime: sourceStartTime,
-        pendingFrameOffset: 0,
+        stretchSourceSample: Math.round(sourceStartTime * doc.audioSampleRate),
         done: false,
       }
       cursorStates.set(plan.clipId, state)
@@ -195,7 +193,6 @@ export function createClipReader(
           break
         }
         state.pending = step.value
-        state.pendingFrameOffset = 0
       }
       const wrapped = state.pending
       const buffer = wrapped.buffer
@@ -218,16 +215,19 @@ export function createClipReader(
       ) throw new Error('Decoded audio sample rate changed during a stretch session')
       state.stretchSampleRate = sampleRate
 
-      const sourceFrame = Math.max(
-        state.pendingFrameOffset,
-        Math.ceil(
-          (state.stretchSourceTime - wrapped.timestamp) * sampleRate
-          - TIME_EPSILON,
-        ),
-      )
+      const packetStart = decodedSampleBoundary(wrapped.timestamp, sampleRate)
+      if (!Number.isSafeInteger(packetStart)) throw new Error('Invalid stretch packet timestamp')
+      const sourceFrame = state.stretchSourceSample - packetStart
+      if (sourceFrame < 0) {
+        // Fresh planes already contain silence. Keep the pending packet
+        // until its timestamp, even if the gap spans several rechunks.
+        const silence = Math.min(-sourceFrame, AUDIO_STRETCH_RECHUNK_FRAMES - written)
+        written += silence
+        state.stretchSourceSample += silence
+        continue
+      }
       if (sourceFrame >= buffer.length) {
         state.pending = null
-        state.pendingFrameOffset = 0
         continue
       }
       const copied = Math.min(
@@ -243,13 +243,8 @@ export function createClipReader(
         written,
       )
       written += copied
-      state.pendingFrameOffset = sourceFrame + copied
-      state.stretchSourceTime =
-        wrapped.timestamp + state.pendingFrameOffset / sampleRate
-      if (state.pendingFrameOffset >= buffer.length) {
-        state.pending = null
-        state.pendingFrameOffset = 0
-      }
+      state.stretchSourceSample += copied
+      if (sourceFrame + copied >= buffer.length) state.pending = null
     }
     state.stretchChunk = { left, right }
     state.stretchChunkOffset = 0
@@ -306,7 +301,7 @@ export function createClipReader(
     if (!cursorState || isStopped()) return []
     if (isTimeStretchedPlaybackPlan(plan)) {
       try {
-        if (!cursorState.pending) {
+        if (!cursorState.stretchSession && !cursorState.pending) {
           const step = await cursorState.cursor.next()
           if (step.done) {
             cursorState.done = true
@@ -315,9 +310,8 @@ export function createClipReader(
             return []
           }
           cursorState.pending = step.value
-          cursorState.pendingFrameOffset = 0
         }
-        const sampleRate = cursorState.pending.buffer.sampleRate
+        const sampleRate = cursorState.pending?.buffer.sampleRate ?? cursorState.stretchSampleRate
         if (
           !Number.isSafeInteger(sampleRate)
           || sampleRate !== doc.audioSampleRate

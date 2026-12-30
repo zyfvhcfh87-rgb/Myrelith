@@ -121,6 +121,10 @@ function emptyBiquad(): BiquadState {
   return { x1: 0, x2: 0, y1: 0, y2: 0 }
 }
 
+function resetBiquad(state: BiquadState): void {
+  state.x1 = state.x2 = state.y1 = state.y2 = 0
+}
+
 function dbToGain(db: number): number {
   return 10 ** (db / 20)
 }
@@ -131,7 +135,8 @@ function attackReleaseCoef(seconds: number, sampleRate: number): number {
 }
 
 interface Stage {
-  process(left: Float32Array, right: Float32Array): void
+  process(left: Float32Array, right: Float32Array, start: number, end: number): void
+  reset(): void
 }
 
 function eqStage(effect: AudioEffectDescriptor, sampleRate: number): Stage | null {
@@ -158,8 +163,14 @@ function eqStage(effect: AudioEffectDescriptor, sampleRate: number): Stage | nul
   }
   if (bands.length === 0) return null
   return {
-    process(left, right) {
-      for (let i = 0; i < left.length; i++) {
+    reset() {
+      for (const band of bands) {
+        resetBiquad(band.left)
+        resetBiquad(band.right)
+      }
+    },
+    process(left, right, start, end) {
+      for (let i = start; i < end; i++) {
         let l = left[i]
         let r = right[i]
         for (const band of bands) {
@@ -196,8 +207,9 @@ function compressorStage(effect: AudioEffectDescriptor, sampleRate: number): Sta
   const kneeHalf = knee / 2
   let envelope = 0
   return {
-    process(left, right) {
-      for (let i = 0; i < left.length; i++) {
+    reset() { envelope = 0 },
+    process(left, right, start, end) {
+      for (let i = start; i < end; i++) {
         const peak = Math.max(Math.abs(left[i]), Math.abs(right[i]))
         envelope += (peak - envelope) * (peak > envelope ? attack : release)
         const envDb = envelope > 1e-12 ? 20 * Math.log10(envelope) : -120
@@ -226,8 +238,9 @@ function limiterStage(effect: AudioEffectDescriptor, sampleRate: number): Stage 
   const release = attackReleaseCoef(releaseMs / 1000, sampleRate)
   let gain = 1
   return {
-    process(left, right) {
-      for (let i = 0; i < left.length; i++) {
+    reset() { gain = 1 },
+    process(left, right, start, end) {
+      for (let i = start; i < end; i++) {
         const peak = Math.max(Math.abs(left[i]), Math.abs(right[i]))
         const requiredGain = peak > ceiling && peak > 1e-12 ? ceiling / peak : 1
         // A limiter cannot let its detector attack through the authored
@@ -265,8 +278,9 @@ function noiseGateStage(effect: AudioEffectDescriptor, sampleRate: number): Stag
   let holdRemaining = 0
   let gain = floor
   return {
-    process(left, right) {
-      for (let i = 0; i < left.length; i++) {
+    reset() { gain = floor; holdRemaining = 0 },
+    process(left, right, start, end) {
+      for (let i = start; i < end; i++) {
         const peak = Math.max(Math.abs(left[i]), Math.abs(right[i]))
         let open = peak >= threshold
         if (open) holdRemaining = holdSamples
@@ -285,8 +299,10 @@ function noiseGateStage(effect: AudioEffectDescriptor, sampleRate: number): Stag
 
 /** One three-way Linkwitz-Riley channel. Allocate delay lines only at setup. */
 function reductionChannel(sampleRate: number, highPassHz: number) {
+  const states: BiquadState[] = []
   const filter = (coeffs: BiquadCoeffs) => {
     const state = emptyBiquad()
+    states.push(state)
     return (sample: number) => processBiquad(sample, coeffs, state)
   }
   const rumble = filter(rbjCoeffs('highpass', highPassHz, Math.SQRT1_2, 0, sampleRate))
@@ -301,6 +317,7 @@ function reductionChannel(sampleRate: number, highPassHz: number) {
   const alignLow = allPass(upper)
   return {
     low: 0, mid: 0, high: 0,
+    reset() { for (const state of states) resetBiquad(state) },
     split(sample: number) {
       const input = rumble(sample)
       const low = low2(low1(input))
@@ -325,7 +342,7 @@ function noiseReductionStage(effect: AudioEffectDescriptor, sampleRate: number):
   const bandDetector = () => {
     let envelope = 0
     let gain = floor
-    return (left: number, right: number) => {
+    function detect(left: number, right: number) {
       // Stereo linking preserves the image. Fast opening catches onsets,
       // slow decay bridges waveform zero crossings and gaps between syllables.
       const peak = Math.max(Math.abs(left), Math.abs(right))
@@ -335,16 +352,24 @@ function noiseReductionStage(effect: AudioEffectDescriptor, sampleRate: number):
       gain += (target - gain) * (target > gain ? attack : release)
       return gain
     }
+    return { detect, reset() { envelope = 0; gain = floor } }
   }
   const lowGain = bandDetector(), midGain = bandDetector(), highGain = bandDetector()
   return {
-    process(left, right) {
-      for (let i = 0; i < left.length; i++) {
+    reset() {
+      l.reset()
+      r.reset()
+      lowGain.reset()
+      midGain.reset()
+      highGain.reset()
+    },
+    process(left, right, start, end) {
+      for (let i = start; i < end; i++) {
         l.split(left[i])
         r.split(right[i])
-        const low = lowGain(l.low, r.low)
-        const mid = midGain(l.mid, r.mid)
-        const high = highGain(l.high, r.high)
+        const low = lowGain.detect(l.low, r.low)
+        const mid = midGain.detect(l.mid, r.mid)
+        const high = highGain.detect(l.high, r.high)
         left[i] = l.low * low + l.mid * mid + l.high * high
         right[i] = r.low * low + r.mid * mid + r.high * high
       }
@@ -376,7 +401,15 @@ function stageForReadyEffect(
 
 export interface AudioEffectChain {
   readonly identity: boolean
-  process(left: Float32Array, right: Float32Array): void
+  /** False means the block overflowed, was silenced and all delay state reset. */
+  process(left: Float32Array, right: Float32Array, start?: number, end?: number): boolean
+}
+
+function finiteStereo(left: Float32Array, right: Float32Array, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    if (!Number.isFinite(left[i]) || !Number.isFinite(right[i])) return false
+  }
+  return true
 }
 
 export function createAudioEffectChainFromReady(
@@ -391,19 +424,28 @@ export function createAudioEffectChainFromReady(
     const stage = stageForReadyEffect(effect, sampleRate)
     if (stage) stages.push(stage)
   }
-  if (stages.length === 0) {
-    return {
-      identity: true,
-      process() {},
-    }
-  }
   return {
-    identity: false,
-    process(left, right) {
+    identity: stages.length === 0,
+    process(left, right, start = 0, end = left.length) {
       if (left.length !== right.length) {
         throw new RangeError('audio-effect blocks must have matching stereo lengths')
       }
-      for (const stage of stages) stage.process(left, right)
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end > left.length) {
+        throw new RangeError('audio-effect block range is invalid')
+      }
+      // A finite double can overflow on assignment to a Float32 plane.
+      // Check the stored samples before any subsequent filter or detector.
+      let finite = finiteStereo(left, right, start, end)
+      for (let i = 0; finite && i < stages.length; i++) {
+        stages[i].process(left, right, start, end)
+        finite = finiteStereo(left, right, start, end)
+      }
+      if (!finite) {
+        left.fill(0, start, end)
+        right.fill(0, start, end)
+        for (const stage of stages) stage.reset()
+      }
+      return finite
     },
   }
 }
@@ -418,6 +460,6 @@ export function processAudioBufferWithChain(
   const size = Math.max(1, blockSamples)
   for (let start = 0; start < left.length; start += size) {
     const end = Math.min(left.length, start + size)
-    chain.process(left.subarray(start, end), right.subarray(start, end))
+    chain.process(left, right, start, end)
   }
 }

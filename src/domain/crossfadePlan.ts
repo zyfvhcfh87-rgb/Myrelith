@@ -24,6 +24,7 @@ import type {
 } from './schema'
 import { cloneMediaSourceBounds } from './sourceBounds'
 import {
+  microsecondsDurationToFrames,
   microsecondsTimestampToFrameCeil,
   rangeEnd,
 } from './time'
@@ -39,21 +40,28 @@ import {
   SOURCE_TIME_TICKS_PER_FRAME,
 } from './sourceTimeMap'
 
-export type SourceBoundsCatalog = ReadonlyMap<AssetId, MediaSourceBounds>
+// Roll edits also need the portable project's rounded duration. Stream
+// timestamp ceilings independently govern access to real media handles.
+export type SourceBoundsCatalog = ReadonlyMap<AssetId, MediaSourceBounds & { readonly durationFrames?: number }>
 export interface SourceBoundsCatalogEntry {
   id: AssetId
   sourceBounds: MediaSourceBounds
+  durationMicroseconds?: number
 }
 export type CrossfadeLegRole = 'from' | 'to'
 
 /** Snapshot durable bounds so one planning run cannot observe later mutation. */
 export function createSourceBoundsCatalog(
   entries: Iterable<SourceBoundsCatalogEntry>,
+  rate?: FrameRate,
 ): SourceBoundsCatalog {
   return new Map(
     [...entries].map((entry) => [
       entry.id,
-      cloneMediaSourceBounds(entry.sourceBounds),
+      rate && entry.durationMicroseconds !== undefined
+        ? { ...cloneMediaSourceBounds(entry.sourceBounds),
+            durationFrames: microsecondsDurationToFrames(entry.durationMicroseconds, rate) }
+        : cloneMediaSourceBounds(entry.sourceBounds),
     ]),
   )
 }
@@ -157,6 +165,14 @@ export interface VideoFrameRequest {
 export interface CrossfadeFrameRequest extends VideoFrameRequest {
   role: CrossfadeLegRole
   weight: number
+}
+
+export function isVisibleTransitionLeg(request: CrossfadeFrameRequest): boolean {
+  return request.weight > 0 && request.opacity > 0
+}
+
+export function isDipTransition(type: Transition['type']): boolean {
+  return type === 'dip-to-black' || type === 'dip-to-white'
 }
 
 /** One isolated plus-group at one document frame. */
@@ -465,26 +481,31 @@ function sourceCapacities(
 function pairCapacities(
   from: Clip,
   to: Clip,
-  stream: 'video' | 'audio',
+  kind: Transition['type'] | 'audio',
   rate: FrameRate,
   catalog: SourceBoundsCatalog,
 ): CapacityResolution {
+  const stream = kind === 'audio' ? 'audio' : 'video'
   const fromSource = sourceCapacities(from, 'from', stream, rate, catalog)
   if (fromSource.status === 'unavailable') return fromSource
   const toSource = sourceCapacities(to, 'to', stream, rate, catalog)
   if (toSource.status === 'unavailable') return toSource
   const timeline = timelineCapacities(from, to)
+  // The outgoing dip is visible only before the cut and the incoming
+  // only at/after it. Odd windows spend the cut frame on the solid alone.
+  // Linked audio still crossfades over the entire centered window.
+  const dip = kind !== 'audio' && isDipTransition(kind)
   return {
     status: 'available',
     capacities: {
       left: Math.min(
         timeline.left,
         fromSource.capacities.left,
-        toSource.capacities.left,
+        dip ? Infinity : toSource.capacities.left,
       ),
       right: Math.min(
         timeline.right,
-        fromSource.capacities.right,
+        dip ? Infinity : fromSource.capacities.right,
         toSource.capacities.right,
       ),
     },
@@ -928,7 +949,7 @@ export function createCrossfadeAudioWindowIndex(
         const videoCapacity = pairCapacities(
           candidate.seam.from,
           candidate.seam.to,
-          'video',
+          candidate.seam.transition.type,
           doc.frameRate,
           catalog,
         )
@@ -1091,7 +1112,7 @@ function finishCrossfadePlan(
   const videoCapacity = pairCapacities(
     resolved.from,
     resolved.to,
-    'video',
+    resolved.transition.type,
     rate,
     catalog,
   )
@@ -1251,7 +1272,7 @@ export function crossfadeFrameGroupAt(
     weight,
   })
   const transitionType = plan.transition.type
-  const dip = transitionType === 'dip-to-black' || transitionType === 'dip-to-white'
+  const dip = isDipTransition(transitionType)
   // Invisible dip legs must not request frames, including the solid midpoint.
   const fromWeight = dip ? Math.max(0, 1 - 2 * progress) : transitionType === 'crossfade' ? 1 - progress : 1
   const toWeight = dip ? Math.max(0, 2 * progress - 1) : transitionType === 'crossfade' ? progress : 1

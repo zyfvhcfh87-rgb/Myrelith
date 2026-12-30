@@ -8,6 +8,9 @@ import {
   isColorGradingPixel,
   isColorGradingType,
 } from '../../domain/colorGradingEffects'
+import { gradingPlanStacks } from '../../domain/colorGradingBudget'
+import { COLOR_LUT_TYPE } from '../../domain/colorLut'
+import type { VideoCompositionPlan } from '../../domain/videoCompositionPlan'
 import { resolveVideoBusEffects } from '../../domain/videoBusStage'
 import type { AdjustmentItem, Clip, EffectDescriptor, TimelineDoc } from '../../domain/schema'
 import type { BlendModeResolution } from '../../domain/blendModes'
@@ -41,6 +44,25 @@ import {
 
 export function rethrowVideoEffectStageExecutionError(error: unknown): void {
   if (error instanceof VideoEffectStageExecutionError || error instanceof ColorGradingExecutionError || error instanceof ColorGradingCancelledError) throw error
+}
+
+/**
+ * A terminal 3D LUT in one stack can feed a narrow LUT in a track,
+ * adjustment or master stack. The GPU sees only a single stack at a time,
+ * so conservatively keep these multi-stack frames on the CPU.
+ */
+export function requiresCpuLutComposition(plan: VideoCompositionPlan, grading: ColorGradingFrame): boolean {
+  const stacks = gradingPlanStacks(plan).filter((stack) =>
+    stack.some((effect) => effect.enabled && effect.type === COLOR_LUT_TYPE))
+  if (stacks.length < 2) return false
+  for (const stack of stacks) {
+    for (const effect of resolveCanvasEffectStack(stack, true, true, grading.context).pixelEffects) {
+      if (effect.kind !== 'cube-lut') continue
+      const lookup = grading.runtime.borrowLookup(effect)
+      if (lookup.kind === 'lut' && lookup.value.kind === '3d') return true
+    }
+  }
+  return false
 }
 
 /** Null selects the visible legacy built-in path without calling the plugin. */
@@ -148,26 +170,29 @@ export async function compositePostCompositeAdjustment(
   surfaceProvider: TransitionSurfaceProvider,
   adjustment: AdjustmentItem,
   presentationScale: { readonly x: number; readonly y: number },
+  strict: boolean,
   grading?: ColorGradingFrame,
 ): Promise<void> {
-  const surfaces = surfaceProvider.get()
   const resolution = resolvePostCompositeEffectStack(
     adjustment.effects,
-    supportsCanvasEffectPixels(surfaces.leg.ctx),
+    true,
     grading?.context ?? EMPTY_COLOR_GRADING_CONTEXT,
   )
   if (resolution.pixelEffects.length === 0) return
+  const surfaces = surfaceProvider.get()
   if (!destination.canvas) {
     throw new Error('destination canvas access is unavailable')
   }
-  if (
-    !supportsCanvasEffectPixels(surfaces.leg.ctx)
-    || !surfaces.leg.ctx.getImageData
-    || !surfaces.leg.ctx.putImageData
-  ) return
+  if (!supportsCanvasEffectPixels(surfaces.leg.ctx)) {
+    if (strict) throw new Error('Canvas pixel access is unavailable for adjustment composition.')
+    return
+  }
 
   const size = surfaceSize(doc, presentationScale)
   try {
+    if (strict && (destination.isContextLost?.() || surfaces.leg.ctx.isContextLost?.())) {
+      throw new Error('Adjustment canvas context was lost.')
+    }
     surfaces.leg.ctx.save()
     try {
       surfaces.leg.ctx.globalAlpha = 1
@@ -200,6 +225,9 @@ export async function compositePostCompositeAdjustment(
       adjustment.opacity,
       null,
     )
+    if (strict && (destination.isContextLost?.() || surfaces.leg.ctx.isContextLost?.())) {
+      throw new Error('Adjustment canvas context was lost.')
+    }
   } finally {
     releaseSurfacePixels(surfaces.leg.ctx, doc, presentationScale)
   }

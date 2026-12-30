@@ -1,6 +1,14 @@
 import { foldPlanarBlockToStereo } from '../../domain/audioChannelMix'
 import type { PlaybackAudioBuffer, PlaybackAudioCursor } from './types'
 
+// Decoder timestamps are in seconds. Apply the same tolerance before
+// converting both ends of a half-open packet to the project sample grid.
+const TIMESTAMP_EPSILON_SECONDS = 1e-10
+export function decodedSampleBoundary(seconds: number, sampleRate: number): number {
+  const sample = Math.ceil((seconds - TIMESTAMP_EPSILON_SECONDS) * sampleRate)
+  return sample === 0 ? 0 : sample
+}
+
 export function audioBufferPlanes(buffer: AudioBuffer): Float32Array[] {
   const planes: Float32Array[] = []
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
@@ -11,7 +19,7 @@ export function audioBufferPlanes(buffer: AudioBuffer): Float32Array[] {
 
 /**
  * Convert decoded PCM to the same project-rate grid used by export before any
- * time stretch or clip DSP. Same-rate and structural test buffers pass through.
+ * time stretch or clip DSP. Only aligned, complete same-rate packets can pass through unchanged.
  */
 export function projectRatePlaybackCursor(
   context: AudioContext,
@@ -48,8 +56,7 @@ export function projectRatePlaybackCursor(
         const buffer = wrapped.buffer
         const sourceRate = buffer.sampleRate
         if (
-          sourceRate === targetSampleRate
-          || !Number.isSafeInteger(sourceRate)
+          !Number.isSafeInteger(sourceRate)
           || sourceRate <= 0
           || !Number.isSafeInteger(buffer.length)
           || buffer.length < 1
@@ -57,7 +64,6 @@ export function projectRatePlaybackCursor(
           || buffer.numberOfChannels < 1
           || buffer.numberOfChannels > 32
         ) {
-          nextOutputSample = null
           return step
         }
 
@@ -68,12 +74,19 @@ export function projectRatePlaybackCursor(
           || usableDuration <= 0
         ) return step
         const sourceEndTime = wrapped.timestamp + usableDuration
-        const firstSample = Math.ceil(wrapped.timestamp * targetSampleRate - epsilon)
-        const endSample = Math.ceil(sourceEndTime * targetSampleRate - epsilon)
+        const firstSample = decodedSampleBoundary(wrapped.timestamp, targetSampleRate)
+        const endSample = decodedSampleBoundary(sourceEndTime, targetSampleRate)
         const outputStart = Math.max(nextOutputSample ?? firstSample, firstSample)
         const outputLength = endSample - outputStart
         if (outputLength <= 0) continue
         nextOutputSample = endSample
+        if (
+          sourceRate === targetSampleRate
+          && outputStart === firstSample
+          && outputLength === buffer.length
+          && Math.abs(wrapped.timestamp - firstSample / targetSampleRate) <= TIMESTAMP_EPSILON_SECONDS
+          && Math.abs(wrapped.duration - buffer.duration) <= TIMESTAMP_EPSILON_SECONDS
+        ) return step
 
         if (foldedLeft.length < buffer.length) {
           foldedLeft = new Float64Array(buffer.length)

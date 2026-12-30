@@ -34,18 +34,23 @@ function deeplyFrozenData(value: unknown, depth = 0): boolean {
   })
 }
 
-function projectBytes(project: SequenceProject, validateTracks = false): number {
+// Only the caption graph needs to be immutable. Always read the current
+// sequence list and track references, even on a hit for an older snapshot.
+export type CaptionUsageCache = WeakMap<readonly CaptionTrack[], number>
+
+function projectBytes(project: SequenceProject, validateTracks = false, heldUsage?: CaptionUsageCache): number {
   let total = 0
   for (const { captionTracks: tracks } of project.sequences) {
     if (!tracks?.length) continue
-    let usage = validatedTracks.get(tracks)
+    let usage = validatedTracks.get(tracks) ?? heldUsage?.get(tracks)
     if (usage === undefined) {
       usage = bytes(tracks.flatMap((track) => [track, ...track.items]))
       if (validateTracks) {
         const error = captionTracksValidationError(tracks)
         if (error) throw new RangeError(error)
-        if (deeplyFrozenData(tracks)) validatedTracks.set(tracks, usage)
       }
+      const cache = validateTracks ? validatedTracks : heldUsage
+      if (cache && deeplyFrozenData(tracks)) cache.set(tracks, usage)
     }
     total += usage
   }
@@ -66,23 +71,12 @@ export interface CaptionRetentionState {
   /** Each app owner registers every snapshot/preview/clipboard occurrence it holds. */
   readonly retainedCaptionOwners: Readonly<Record<string, readonly CaptionIntentOwner[]>>
 }
-/**
- * Per-snapshot descriptor bytes kept by the caller. Only an owner that never
- * mutates its held snapshots (the document store's current/past/future) may
- * supply one; the admission candidate is always measured afresh.
- */
-export type CaptionUsageCache = WeakMap<SequenceProject, number>
 export function captionRetentionError(state: CaptionRetentionState, candidate?: SequenceProject,
   additional: readonly CaptionIntentOwner[] = [], heldUsage?: CaptionUsageCache): string | null {
   try {
     let retained = bytes(additional)
     for (const project of [...(candidate ? [candidate] : []), state.project, ...state.past, ...state.future]) {
-      const cache = project === candidate ? undefined : heldUsage
-      let usage = cache?.get(project)
-      if (usage === undefined) {
-        usage = projectBytes(project)
-        cache?.set(project, usage)
-      }
+      const usage = projectBytes(project, false, project === candidate ? undefined : heldUsage)
       if (usage > CAPTION_INTENT_LIMITS.maxProjectIntentBytes) return 'Caption style and origin exceed the 2 MiB project limit'
       retained += usage
     }
