@@ -7,6 +7,7 @@
  * media catalog.
  */
 
+import { clipAudioSettings } from '../../domain/clipInspector'
 import { linkedPartners } from '../../domain/linking'
 import type { Clip, ClipId, FrameRate, TimelineDoc } from '../../domain/schema'
 import { findClip } from '../../domain/selectors'
@@ -36,6 +37,13 @@ export function gestureBoundsForClip(
   assetDurationFrames: number,
 ): GestureBounds {
   const timeline = clip.timelineRange
+  if (mode === 'fade-in' || mode === 'fade-out') {
+    const { fadeInFrames, fadeOutFrames } = clipAudioSettings(clip)
+    const free = timeline.durationFrames - fadeInFrames - fadeOutFrames
+    return mode === 'fade-in'
+      ? { minDelta: -fadeInFrames, maxDelta: free }
+      : { minDelta: -free, maxDelta: fadeOutFrames }
+  }
   const stillSource = clip.sourceMode === 'still'
   const textSource = clip.text !== undefined
   const sourceTimeMap = clipSourceTimeMap(clip)

@@ -403,7 +403,7 @@ describe('Ruler', () => {
     fireEvent.keyDown(seek, { key: 'ArrowRight' })
     expect(useTransportStore.getState().playheadFrame).toBe(1)
     fireEvent.keyDown(seek, { key: 'ArrowRight', shiftKey: true })
-    expect(useTransportStore.getState().playheadFrame).toBe(11)
+    expect(useTransportStore.getState().playheadFrame).toBe(6)
 
     act(() => usePreferencesStore.getState().setSnappingEnabled(true))
     fireEvent.keyDown(seek, { key: 'ArrowRight' })
@@ -420,10 +420,10 @@ describe('Ruler', () => {
     fireEvent.keyDown(seek, { key: 'Home' })
     expect(useTransportStore.getState().playheadFrame).toBe(0)
     fireEvent.keyDown(seek, { key: 'End' })
-    expect(useTransportStore.getState().playheadFrame).toBeGreaterThan(0)
-    const endFrame = useTransportStore.getState().playheadFrame
-    fireEvent.keyDown(seek, { key: 'ArrowRight' })
-    expect(useTransportStore.getState().playheadFrame).toBe(endFrame)
+    expect(useTransportStore.getState().playheadFrame).toBe(0)
+    act(() => useDocumentStore.getState().setDoc(makeDoc(120)))
+    fireEvent.keyDown(seek, { key: 'End' })
+    expect(useTransportStore.getState().playheadFrame).toBe(119)
 
     fireEvent.keyDown(seek, { key: 'Home' })
     fireEvent.keyDown(seek, { key: 'PageDown' })
@@ -593,5 +593,60 @@ describe('useScrubScheduler', () => {
     await nextFrame()
     await nextFrame()
     expect(commits).toEqual([3])
+  })
+})
+
+describe('timeline navigation', () => {
+  function scrolledTimeline() {
+    useDocumentStore.getState().setDoc(makeDoc(9_000_000))
+    useTransportStore.setState({ zoom: 4, timelineOriginFrame: 3_000_000 })
+    const { container } = render(<div data-timeline-scroll><Timeline /></div>)
+    const scroller = container.firstElementChild as HTMLElement
+    Object.defineProperty(scroller, 'clientWidth', { value: 1000 })
+    Object.defineProperty(screen.getByTestId('timeline-headers'), 'offsetWidth', { value: 100 })
+    scroller.scrollLeft = 8_000_000
+    fireEvent.scroll(scroller)
+    return scroller
+  }
+
+  test('Ctrl wheel and pinch or Cmd wheel pin the same frame through bounded surface rebases', () => {
+    const scroller = scrolledTimeline()
+    const underPointer = () => {
+      const t = useTransportStore.getState()
+      return t.timelineOriginFrame + (scroller.scrollLeft + 300) / t.zoom
+    }
+    const pinned = underPointer()
+    expect(fireEvent.wheel(scroller, { deltaY: 100, clientX: 400 })).toBe(true)
+    expect(useTransportStore.getState().zoom).toBe(4)
+    for (const options of [{ ctrlKey: true, deltaY: -120 }, { metaKey: true, deltaY: 200 }]) {
+      expect(fireEvent.wheel(scroller, { ...options, clientX: 400 })).toBe(false)
+      expect(underPointer()).toBeCloseTo(pinned, 6)
+      expect(useTransportStore.getState().zoom).not.toBe(4)
+      expect(scroller.scrollLeft).toBeLessThan(MAX_TIMELINE_SURFACE_PX)
+    }
+    expect(useTransportStore.getState().playheadFrame).toBe(0)
+    expect(useDocumentStore.getState().past).toHaveLength(0)
+  })
+
+  test('playback pages to offscreen frames only while follow is enabled', () => {
+    const scroller = scrolledTimeline()
+    const t = useTransportStore.getState()
+    act(() => {
+      t.setPlayheadFrame(5_000_010)
+      t.setIsPlaying(true)
+    })
+    expect(scroller.scrollLeft).toBe(8_000_000)
+    act(() => t.setPlayheadFrame(8_000_000))
+    const screenX = () => {
+      const state = useTransportStore.getState()
+      return (state.playheadFrame - state.timelineOriginFrame) * state.zoom - scroller.scrollLeft
+    }
+    expect(screenX()).toBeCloseTo(90)
+    act(() => t.setPlayheadFrame(10))
+    expect(screenX()).toBe(40)
+    usePreferencesStore.getState().setFollowPlayhead(false)
+    act(() => t.setPlayheadFrame(8_000_000))
+    expect(screenX()).toBeGreaterThan(900)
+    usePreferencesStore.getState().setFollowPlayhead(true)
   })
 })

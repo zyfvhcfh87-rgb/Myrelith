@@ -213,3 +213,42 @@ test('hidden offscreen video partner remains an invisible live host', async ({ p
   await expect(offscreen).toHaveCount(0)
   expect(problems).toEqual([])
 })
+
+test('audio fades, clipboard and Space work on a focused clip without stealing Loop activation', async ({ page }) => {
+  const problems: string[] = []
+  collectPageProblems(page, problems)
+  const project = JSON.parse(linkedProjectFixture(true))
+  project.document.tracks[0].clips[0].timelineRange.startFrame = 100
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Open a project', exact: true }).click()
+  await page.locator('.project-file-input').setInputFiles({
+    name: 'linked-editing.myrelith',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project)),
+  })
+  await page.getByRole('button', { name: 'Open with 1 offline', exact: true }).click()
+  const clip = page.getByTestId(`clip-${VISIBLE_CLIP_ID}`)
+  const handle = page.getByTestId(`clip-${VISIBLE_CLIP_ID}-fade-in`)
+  await handle.scrollIntoViewIfNeeded()
+  const bounds = await handle.boundingBox()
+  if (!bounds) throw new Error('Missing audio fade handle')
+  await page.mouse.move(bounds.x + 5, bounds.y + 5)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + 25, bounds.y + 5)
+  await expect(clip.locator('.clip-edit-badge')).toHaveText('Fade in 20f')
+  await page.mouse.up()
+  await expect(handle).toHaveAttribute('title', 'Fade in · 20 frames')
+  await clip.press('Control+d')
+  await expect(page.locator('.track-audio .clip-view')).toHaveCount(2)
+  await expect(page.locator('.track-audio .clip-fade-ramp')).toHaveCount(2)
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('.track-audio .clip-view')).toHaveCount(1)
+  await clip.press('Space')
+  await expect(page.getByRole('button', { name: 'pause', exact: true })).toBeVisible()
+  await clip.press('k')
+  const loop = page.getByRole('button', { name: 'Loop playback' })
+  await loop.press('Space')
+  await expect(loop).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'play', exact: true })).toBeVisible()
+  expect(problems).toEqual([])
+})

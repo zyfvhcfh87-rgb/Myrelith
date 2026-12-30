@@ -185,6 +185,7 @@ describe('preferences persistence', () => {
         version: 1,
         defaultStillImageDurationMicroseconds: 8_000_000,
         snappingEnabled: true,
+        followPlayhead: true,
       }),
     )
 
@@ -195,8 +196,20 @@ describe('preferences persistence', () => {
         version: 1,
         defaultStillImageDurationMicroseconds: 8_000_000,
         snappingEnabled: false,
+        followPlayhead: true,
       }),
     )
+  })
+
+  test('old records default to follow and an explicit opt-out survives reload', () => {
+    const backing = storage(JSON.stringify({ version: 1, defaultStillImageDurationMicroseconds: 5_000_000 }))
+    dispose = initPreferencesPersistence(backing)
+    expect(usePreferencesStore.getState().followPlayhead).toBe(true)
+    usePreferencesStore.getState().setFollowPlayhead(false)
+    dispose()
+    usePreferencesStore.setState({ ...INITIAL_PREFERENCES_STATE })
+    dispose = initPreferencesPersistence(backing)
+    expect(usePreferencesStore.getState().followPlayhead).toBe(false)
   })
 
   test('hydrates an explicit disabled snap preference', () => {

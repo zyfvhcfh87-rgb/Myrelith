@@ -11,13 +11,14 @@
 
 import { useSyncExternalStore } from 'react'
 import { getSpeechAdmissionStatus, subscribeSpeechAdmission } from '../app/speechRetirement'
-import { CaretLeft, CaretRight, Pause, Play } from '@phosphor-icons/react'
+import { CaretLeft, CaretRight, Pause, Play, Repeat } from '@phosphor-icons/react'
 import {
   executeEditorCommand,
   resolveEditorCommand,
   shortcutForCommand,
   type EditorCommandId,
 } from '../app/editorCommands'
+import { focusProgramMonitor } from '../app/sequenceEditController'
 import { stepFrame, togglePlayback } from '../app/transportController'
 import { useSourceMonitorStore } from '../state/sourceMonitorStore'
 import { useTransportStore } from '../state/transportStore'
@@ -52,6 +53,7 @@ function SequenceEditButton({
 
 export default function TransportBar() {
   const speechStatus = useSyncExternalStore(subscribeSpeechAdmission, getSpeechAdmissionStatus, getSpeechAdmissionStatus)
+  const loop = useTransportStore((s) => s.loopPlayback)
   const isPlaying = useTransportStore((s) => s.isPlaying)
   useTransportStore((s) => s.timelineInFrame)
   useTransportStore((s) => s.timelineOutExclusive)
@@ -66,7 +68,7 @@ export default function TransportBar() {
   const nextShortcut = shortcutForCommand('transport.next-frame')!
 
   return (
-    <div className="transport-bar" data-testid="transport-bar">
+    <div className="transport-bar" data-testid="transport-bar" onFocus={focusProgramMonitor} onPointerDown={focusProgramMonitor}>
       {speechStatus && <span role="status" className="transport-speech-status">{speechStatus}</span>}
       <button
         className="transport-button"
@@ -81,6 +83,7 @@ export default function TransportBar() {
         className="transport-button transport-play"
         aria-label={isPlaying ? 'pause' : 'play'}
         title={isPlaying ? 'pause' : 'play'}
+        aria-keyshortcuts="Space"
         onClick={togglePlayback}
       >
         {isPlaying
@@ -95,6 +98,16 @@ export default function TransportBar() {
         onClick={() => stepFrame(1)}
       >
         <CaretRight aria-hidden="true" size={16} weight="fill" />
+      </button>
+      <button
+        type="button"
+        className="transport-button"
+        aria-label="Loop playback"
+        aria-pressed={loop}
+        title="Loop playback between timeline marks or over the whole sequence"
+        onClick={() => executeEditorCommand('transport.toggle-loop')}
+      >
+        <Repeat aria-hidden="true" size={16} weight="bold" />
       </button>
       <SequenceEditButton commandId="timeline.insert" label="Insert" />
       <SequenceEditButton commandId="timeline.overwrite" label="Overwrite" />

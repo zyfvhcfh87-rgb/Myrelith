@@ -1431,3 +1431,42 @@
   color: #dfcda8;
   background: #302a21;
 }
+
+.clip-fade-ramp {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  fill: rgb(5 20 15 / 40%);
+  stroke: rgb(222 255 234 / 85%);
+  pointer-events: none;
+}
+
+.clip-fade-ramp path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5px;
+}
+
+.clip-fade-handle {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  height: 14px;
+  z-index: 5;
+  cursor: ew-resize;
+}
+
+.clip-fade-handle::after {
+  content: '';
+  position: absolute;
+  inset: 1px 1px auto;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid #203f32;
+  background: #e2ffed;
+  opacity: 0.62;
+}
+
+.clip-view:hover .clip-fade-handle::after,
+.clip-view.selected .clip-fade-handle::after {
+  opacity: 1;
+}

@@ -229,6 +229,7 @@ describe('TimelineZoomControls', () => {
         element.getAttribute('aria-label'),
       ),
     ).toEqual([
+      'Follow playhead',
       'Full Extent Zoom',
       'Detail Zoom',
       'Custom Zoom',

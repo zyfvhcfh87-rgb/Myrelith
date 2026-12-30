@@ -398,6 +398,10 @@ export type TimelineAudioPlaybackWarning =
     }
 
 export interface StartTimelineAudioOptions {
+  /** Stop lookahead at the exclusive Program loop boundary. */
+  endFrameExclusive?: number
+  /** Optional inclusive return frame for continuous, clock-anchored playback. */
+  loopStartFrame?: number
   signal?: AbortSignal
   /** Reserve a future count-in window before playback begins. */
   minimumStartLeadSeconds?: number
@@ -1690,9 +1694,12 @@ export async function startTimelineAudioPlayback(
   deps: PlaybackAudioDeps = realDeps,
 ): Promise<TimelineAudioPlaybackSession> {
   validateDeps(deps)
-  const durationFrames = docDurationFrames(doc)
+  const durationFrames = Math.min(options.endFrameExclusive ?? Infinity, docDurationFrames(doc))
   if (
-    !Number.isSafeInteger(fromFrame)
+    !Number.isSafeInteger(durationFrames)
+    || (options.loopStartFrame !== undefined && (!Number.isSafeInteger(options.loopStartFrame)
+      || options.loopStartFrame < 0 || options.loopStartFrame > fromFrame))
+    || !Number.isSafeInteger(fromFrame)
     || fromFrame < 0
     || fromFrame >= durationFrames
   ) {
@@ -1704,10 +1711,14 @@ export async function startTimelineAudioPlayback(
     options.sourceBoundsCatalog ?? EMPTY_SOURCE_BOUNDS,
     options.mixPlan,
   ).filter(
-    (plan) => plan.timelineEndFrame > fromFrame,
+    (plan) => plan.timelineEndFrame > (options.loopStartFrame ?? fromFrame),
   )
   const fromTime = framesToSeconds(fromFrame, doc.frameRate)
   const durationTime = framesToSeconds(durationFrames, doc.frameRate)
+  const loopStart = options.loopStartFrame === undefined
+    ? null : framesToSeconds(options.loopStartFrame, doc.frameRate)
+  const loopDuration = loopStart === null ? 0
+    : framesToSeconds(durationFrames - options.loopStartFrame!, doc.frameRate)
   const output = deps.createOutput(
     context,
     options.mixPlan ?? timelineAudioMixerGraph(doc),
@@ -2160,10 +2171,54 @@ export async function startTimelineAudioPlayback(
     )
   }
 
-  const scheduleEvents = (events: readonly PreparedAudioEvent[]): void => {
+  // Keep the scheduling horizon monotonic in context time. Each batch
+  // retains its authored timeline coordinates for fades, DSP and automation.
+  // Never wait for a video tick at Out to prime the next audible cycle.
+  let cycle = 0
+  let shortLoop: PreparedAudioEvent[] | undefined
+  const prepareWindow = async (start: number, end: number) => {
+    if (loopStart === null) return [{ events: await prepareInterval(start, end), shift: 0 }]
+    const batches: { events: PreparedAudioEvent[]; shift: number }[] = []
+    let position = start
+    while (!stopped && position < end - TIME_EPSILON) {
+      const index = Math.floor((position - loopStart + TIME_EPSILON) / loopDuration)
+      const shift = index * loopDuration
+      const localStart = Math.max(loopStart, position - shift)
+      const localEnd = Math.min(durationTime, end - shift)
+      if (index !== cycle) {
+        cycle = index
+        await Promise.all([...cursorStates.keys()].map(closeCursor))
+        exhaustedClips.clear()
+      }
+      if (stopped) break
+      if (loopDuration <= deps.lookaheadSeconds) {
+        // A tiny loop may repeat many times within one lookahead. Decode
+        // once, then borrow only the intersecting part of each buffer.
+        shortLoop ??= await prepareInterval(loopStart, durationTime)
+        const events: PreparedAudioEvent[] = []
+        for (const event of shortLoop) {
+          const begin = Math.max(localStart, event.timelineStartTime)
+          const finish = Math.min(localEnd, event.timelineStartTime + event.duration)
+          if (begin < finish - TIME_EPSILON) events.push({
+            ...event, timelineStartTime: begin, duration: finish - begin,
+            offset: event.offset + (begin - event.timelineStartTime),
+          })
+        }
+        batches.push({ events, shift })
+      } else {
+        batches.push({ events: await prepareInterval(localStart, localEnd), shift })
+      }
+      const next = loopStart + (index + 1) * loopDuration
+      if (next <= position) throw new RangeError('Invalid playback loop duration')
+      position = next
+    }
+    return batches
+  }
+
+  const scheduleEvents = (events: readonly PreparedAudioEvent[], shift: number): void => {
     for (const event of events) {
       if (stopped) return
-      let when = anchorTime + (event.timelineStartTime - fromTime)
+      let when = anchorTime + shift + (event.timelineStartTime - fromTime)
       let timelineStartTime = event.timelineStartTime
       let offset = event.offset
       let duration = event.duration
@@ -2195,6 +2250,7 @@ export async function startTimelineAudioPlayback(
   const stop = (): Promise<void> => {
     if (closePromise) return closePromise
     stopped = true
+    shortLoop = undefined
     if (abortHandler) {
       options.signal?.removeEventListener('abort', abortHandler)
       abortHandler = null
@@ -2237,19 +2293,19 @@ export async function startTimelineAudioPlayback(
   const runPump = async (): Promise<void> => {
     if (stopped) return
     const elapsed = Math.max(0, output.currentTime() - anchorTime)
-    const target = Math.min(
-      durationTime,
-      fromTime + elapsed + deps.lookaheadSeconds,
-    )
+    const now = fromTime + elapsed
+    const target = Math.min(loopStart === null ? durationTime : Infinity, now + deps.lookaheadSeconds)
     if (target <= scheduledThroughTime + TIME_EPSILON) return
-    const events = await prepareInterval(scheduledThroughTime, target)
+    // A throttled/background tab must not decode every missed loop.
+    const start = loopStart === null ? scheduledThroughTime : Math.max(now, scheduledThroughTime)
+    const batches = await prepareWindow(start, target)
     if (stopped) return
-    scheduleEvents(events)
+    for (const { events, shift } of batches) scheduleEvents(events, shift)
     scheduledThroughTime = target
   }
 
   const queuePump = (): void => {
-    if (stopped || scheduledThroughTime >= durationTime - TIME_EPSILON) return
+    if (stopped || (loopStart === null && scheduledThroughTime >= durationTime - TIME_EPSILON)) return
     pumpTimer = deps.schedulePump(() => {
       pumpTimer = null
       void (async () => {
@@ -2277,10 +2333,10 @@ export async function startTimelineAudioPlayback(
   try {
     throwIfAborted(options.signal, 'Playback audio startup was cancelled')
     const initialEnd = Math.min(
-      durationTime,
+      loopStart === null ? durationTime : Infinity,
       fromTime + deps.lookaheadSeconds,
     )
-    const initialEvents = await prepareInterval(fromTime, initialEnd)
+    const initialBatches = await prepareWindow(fromTime, initialEnd)
     throwIfAborted(options.signal, 'Playback audio startup was cancelled')
 
     const minimumLead = options.minimumStartLeadSeconds ?? 0
@@ -2291,7 +2347,7 @@ export async function startTimelineAudioPlayback(
     anchorTime = options.minimumStartLeadSeconds === undefined
       ? scheduled
       : Math.ceil(scheduled * context.sampleRate) / context.sampleRate
-    scheduleEvents(initialEvents)
+    for (const { events, shift } of initialBatches) scheduleEvents(events, shift)
     scheduledThroughTime = initialEnd
     queuePump()
   } catch (cause) {

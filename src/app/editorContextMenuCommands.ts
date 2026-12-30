@@ -1,4 +1,6 @@
 import { transitionName } from '../domain/transitionTypes'
+import { copySelectedClips, placeClips } from './clipClipboardController'
+import { deleteClipsDisabledReason } from '../domain/operations'
 import { linkedPartners } from '../domain/linking'
 import { PROJECT_FILE_LIMITS } from '../domain/projectFile'
 import type {
@@ -103,6 +105,10 @@ export interface EditorContextMenuUiActions {
 }
 
 export type EditorContextMenuItemId =
+  | 'clip.copy'
+  | 'clip.duplicate'
+  | 'clip.delete'
+  | 'timeline.paste-clips'
   | 'clip.split'
   | 'clip.link'
   | 'clip.unlink'
@@ -225,18 +231,9 @@ function splitEligibleClipsReason(doc: TimelineDoc, frame: number): string | nul
   return 'No editable clip crosses this frame.'
 }
 
-function rippleDeleteReason(doc: TimelineDoc, clipId: ClipId): string | null {
-  const clip = findClip(doc, clipId)
-  if (!clip) return 'This clip is no longer in the Timeline.'
-  for (const member of [clip, ...linkedPartners(doc, clipId)]) {
-    const track = trackOfClip(doc, member.id)
-    if (track?.locked) {
-      return member.id === clipId
-        ? `Unlock track ${track.name} before ripple deleting this clip.`
-        : `Unlock linked track ${track.name} before ripple deleting this clip.`
-    }
-  }
-  return null
+function contextClips(clipId: ClipId): readonly ClipId[] {
+  const selected = useTransportStore.getState().selectedClipIds
+  return selected.includes(clipId) ? selected : [clipId]
 }
 
 function markerAddReason(doc: TimelineDoc, frame: number): string | null {
@@ -356,7 +353,9 @@ export function resolveEditorContextMenu(
   switch (target.kind) {
     case 'clip': {
       const clip = findClip(doc, target.clipId)
+      const clipboardReason = common ?? (clip ? null : 'This clip is no longer in the Timeline.')
       const selection = useTransportStore.getState().selectedClipIds
+      const deleteReason = common ?? deleteClipsDisabledReason(doc, contextClips(target.clipId))
       const linkingItem = (() => {
         if (clip?.linkGroupId) {
           const unlink = resolveUnlinkSelection(doc, target.clipId)
@@ -382,6 +381,8 @@ export function resolveEditorContextMenu(
             common ?? splitClipReason(doc, target.clipId, target.frame),
           ),
           linkingItem,
+          item('clip.copy', 'Copy clips', clipboardReason, { separatorBefore: true }),
+          item('clip.duplicate', 'Duplicate clips', clipboardReason),
           item(
             'clip.replace',
             'Replace edit',
@@ -408,12 +409,8 @@ export function resolveEditorContextMenu(
               rollDeltaFrames: 1,
             }),
           ),
-          item(
-            'clip.ripple-delete',
-            'Ripple delete',
-            common ?? rippleDeleteReason(doc, target.clipId),
-            { danger: true, separatorBefore: true },
-          ),
+          item('clip.delete', 'Delete and leave gap', deleteReason, { danger: true, separatorBefore: true }),
+          item('clip.ripple-delete', 'Ripple delete', deleteReason, { danger: true }),
         ],
       }
     }
@@ -453,6 +450,8 @@ export function resolveEditorContextMenu(
             'Extract In/Out',
             unavailable ?? sequenceEditDisabledReason('extract'),
           ),
+          item('timeline.paste-clips', 'Paste clips at playhead', unavailable ??
+            (useDocumentStore.getState().retainedClipData ? null : 'Copy clips first.')),
           ...(!isRuler
             ? [
                 item(
@@ -680,7 +679,18 @@ export function executeEditorContextMenuItem(
         playheadFrame: target.frame,
         rollDeltaFrames: itemId === 'clip.roll-left' ? -1 : 1,
       })
-    case 'clip.ripple-delete': document.rippleDelete(target.kind === 'clip' ? target.clipId : ''); break
+    case 'clip.copy':
+    case 'clip.duplicate':
+    case 'timeline.paste-clips': {
+      const ids = target.kind === 'clip' ? contextClips(target.clipId) : undefined
+      const reason = itemId === 'clip.copy' ? copySelectedClips(ids) : placeClips(ids)
+      return { executed: !reason, reason }
+    }
+    case 'clip.delete':
+    case 'clip.ripple-delete':
+      if (target.kind !== 'clip') return executionFailure(null)
+      document.deleteClips(contextClips(target.clipId), itemId === 'clip.ripple-delete')
+      break
     case 'timeline.move-playhead':
       if (target.kind !== 'ruler') return executionFailure(null)
       useTransportStore.getState().setPlayheadFrame(target.frame)

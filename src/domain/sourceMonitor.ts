@@ -133,7 +133,7 @@ function withSession(
   })
 }
 
-function nextShuttleStep(current: number, direction: 1 | -1): number {
+export function nextShuttleStep(current: number, direction: 1 | -1): number {
   if (current === 0 || Math.sign(current) !== direction) return direction
   const magnitude = Math.abs(current)
   const index = SOURCE_MONITOR_SHUTTLE_MAGNITUDES.indexOf(magnitude)
