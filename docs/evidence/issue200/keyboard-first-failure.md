@@ -53,7 +53,7 @@ source guard verified before and after the run.
 
 ## Preserved evidence
 
-[Lossless failure bundle](keyboard-b2fc657-first-failure.tar.gz): 14,232,339 bytes,
+[Original bundle in Git history](failure-archives.md): 14,232,339 bytes,
 62 members / 61 independently verified member hashes. Archive SHA256:
 `0225123bee0251948b1bb7992dda7d899537353f02ea1b540e2ea51c21ca6c50`.
 The [companion metadata](keyboard-b2fc657-first-failure.sha256.json) records identity.

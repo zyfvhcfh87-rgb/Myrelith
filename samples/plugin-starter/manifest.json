@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.posterize",
+  "name": "Posterize",
+  "version": "1.0.0",
+  "api": { "minVersion": 1, "maxVersion": 1 },
+  "runtime": { "kind": "wasm", "entry": "runtime/posterize.wasm", "memoryMaximumPages": 1025 },
+  "permissions": [
+    { "id": "myrelith.effect.video-frame.rgba8", "minVersion": 1, "maxVersion": 1, "required": true }
+  ],
+  "contributions": [{
+    "kind": "video-effect",
+    "contributionVersion": 1,
+    "id": "posterize",
+    "name": "Posterize",
+    "descriptorVersion": 1,
+    "entrypoint": "myrelith_effect_posterize",
+    "migrations": [],
+    "parameters": [{
+      "key": "strength",
+      "kind": "enum",
+      "name": "Strength",
+      "default": "soft",
+      "options": [
+        { "value": "off", "name": "Off" },
+        { "value": "soft", "name": "Soft" },
+        { "value": "bold", "name": "Bold" }
+      ]
+    }]
+  }]
+}

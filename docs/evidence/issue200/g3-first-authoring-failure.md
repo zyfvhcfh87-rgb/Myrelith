@@ -58,7 +58,7 @@ was explicitly released before any source correction or further native work.
 
 ## Preserved bundle and source-only correction
 
-Bundle: g3-1fff897-first-failure.tar.gz,3063595bytes,29members with28 recorded
+[Original bundle in Git history](failure-archives.md), 3,063,595 bytes, 29 members with 28 recorded
 member hashes independently recalculated during packaging. Archive SHA256:
 949b3c407b7f57f63932c2213b2bab33245b53251c144892d51785da0d3c9923.
 The archive was completed before editing this harness. It includes original
