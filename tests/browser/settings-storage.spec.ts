@@ -11,7 +11,7 @@ test('settings loads on demand and nested cleanup returns focus without leaking 
   await page.goto('/')
   await page.getByRole('button', { name: 'Start a new project' }).click()
   await page.getByRole('button', { name: 'Create project', exact: true }).click()
-  const button = page.getByRole('button', { name: 'Settings', exact: true })
+  const button = page.getByRole('button', { name: 'Tools', exact: true })
   await expect(button).toBeVisible()
   await expect(page.getByText('Recovery copy updated', { exact: true })).toBeVisible()
   for (const width of [1280, 1440]) {
@@ -20,6 +20,7 @@ test('settings loads on demand and nested cleanup returns focus without leaking 
   }
   expect(requests).toEqual([])
   await button.click()
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'Settings, Shortcuts & Storage' })
   await expect(settings.getByRole('tab', { name: 'Preferences & App' })).toBeFocused()
   await page.keyboard.press('ArrowRight')

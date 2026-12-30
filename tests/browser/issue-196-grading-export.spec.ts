@@ -47,7 +47,8 @@ for (const trustedPlugin of [false, true]) test(`real grading worker and VP9 exp
     finally { sample.width = sample.height = 0 }
   })
   if (trustedPlugin) {
-    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await page.getByRole('button', { name: 'Tools', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Plugins', exact: true }).click()
     const manager = page.getByRole('dialog', { name: 'Manage plugins' })
     await manager.getByLabel('Choose a plugin package').setInputFiles('samples/plugins/audited-invert-v1/audited-invert-v1.myrelith-plugin')
     const review = page.getByRole('dialog', { name: 'Review Audited Invert' })

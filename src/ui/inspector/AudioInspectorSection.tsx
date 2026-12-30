@@ -16,8 +16,10 @@ import {
 } from './InspectorFields'
 
 export default function AudioInspectorSection({ clip, locked }: { clip: Clip; locked: boolean }) {
-  const playheadFrame = useTransportStore((state) => state.playheadFrame)
-  const resolved = resolveClipAnimationAtFrame(clip, playheadFrame)
+  const animated = clip.animation?.tracks.some((track) =>
+    (track.property === 'volume' || track.property === 'balance') && track.keyframes.length)
+  const frame = useTransportStore((state) => animated ? state.playheadFrame : null)
+  const resolved = frame === null ? clip : resolveClipAnimationAtFrame(clip, frame)
   const audio = clipAudioSettings(resolved)
   const channels = useMediaStore((state) =>
     state.assets.get(clip.assetId)?.audioChannels
@@ -27,7 +29,7 @@ export default function AudioInspectorSection({ clip, locked }: { clip: Clip; lo
   const balanceApplicable = channels !== 1
   const controlsDisabled = locked || !audio.enabled
   const patch = (next: ClipAudioPatch): void =>
-    useDocumentStore.getState().updateClipAudioAtFrame(clip.id, playheadFrame, next)
+    useDocumentStore.getState().updateClipAudioAtFrame(clip.id, useTransportStore.getState().playheadFrame, next)
 
   return (
     <div className="inspector-section-stack" key={`audio:${clip.id}`}>

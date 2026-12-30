@@ -1,8 +1,11 @@
 /**
- * ui/Toolbar.tsx — Project identity, persistence, keyboard hints, and export.
+ * ui/Toolbar.tsx — Project identity, persistence, menus, and export.
  * The heavy export workflow mounts only while its dialog is open.
  */
 
+import '../app/styles/toolbar-inspector-menus.css'
+import ToolbarMenu from './ToolbarMenu'
+import { browserCapabilitySummary } from '../app/browserCapabilitySummary'
 import { requestConfirm } from '../app/confirmDialogController'
 import { lazy, useCallback, useRef, useState } from 'react'
 import { Command } from '@phosphor-icons/react'
@@ -35,6 +38,7 @@ function saveStatus(
   liveSaveEnabled: boolean,
   lastSavedAt: number | null,
   fileName: string | null,
+  saveFilePicker: boolean,
 ): string {
   if (phase === 'saving') return 'Saving…'
   if (phase === 'error') return 'Save failed'
@@ -47,7 +51,8 @@ function saveStatus(
   if (lastSavedAt !== null) {
     return liveSaveEnabled ? 'Saved · live save on' : 'Saved copy'
   }
-  return fileName ? 'Opened · Save to enable live save' : 'Not saved yet'
+  if (!fileName) return 'Not saved yet'
+  return saveFilePicker ? 'Opened · Save to enable live save' : 'Opened · Save downloads a copy'
 }
 
 function recoveryStatus(
@@ -60,9 +65,11 @@ function recoveryStatus(
 }
 
 export default function Toolbar() {
+  const { saveFilePicker } = browserCapabilitySummary(window)
+  const downloadHint = 'Download a portable .myrelith copy. Changes won’t be saved in place.'
   const pluginUi = useOptionalPluginUi()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const toolsButtonRef = useRef<HTMLButtonElement>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [collectOpen, setCollectOpen] = useState(false)
   const [captionsOpen, setCaptionsOpen] = useState(false)
@@ -71,9 +78,7 @@ export default function Toolbar() {
   const [leaving, setLeaving] = useState(false)
   const [leaveError, setLeaveError] = useState<string | null>(null)
   const exportButtonRef = useRef<HTMLButtonElement | null>(null)
-  const collectButtonRef = useRef<HTMLButtonElement | null>(null)
-  const captionsButtonRef = useRef<HTMLButtonElement | null>(null)
-  const otioButtonRef = useRef<HTMLButtonElement | null>(null)
+  const projectButtonRef = useRef<HTMLButtonElement | null>(null)
   const commandButtonRef = useRef<HTMLButtonElement | null>(null)
   const voiceoverButtonRef = useRef<HTMLButtonElement | null>(null)
   const voiceoverOpen = useVoiceoverSetupStore((state) => state.panelOpen)
@@ -121,7 +126,7 @@ export default function Toolbar() {
 
   const closeSettings = (): void => {
     setSettingsOpen(false)
-    requestAnimationFrame(() => settingsButtonRef.current?.focus())
+    requestAnimationFrame(() => toolsButtonRef.current?.focus())
   }
 
   const closeExport = (): void => {
@@ -131,17 +136,17 @@ export default function Toolbar() {
 
   const closeCollect = (): void => {
     setCollectOpen(false)
-    requestAnimationFrame(() => collectButtonRef.current?.focus())
+    requestAnimationFrame(() => projectButtonRef.current?.focus())
   }
 
   const closeCaptions = (): void => {
     setCaptionsOpen(false)
-    requestAnimationFrame(() => captionsButtonRef.current?.focus())
+    requestAnimationFrame(() => toolsButtonRef.current?.focus())
   }
 
   const closeOtio = (): void => {
     setOtioOpen(false)
-    requestAnimationFrame(() => otioButtonRef.current?.focus())
+    requestAnimationFrame(() => projectButtonRef.current?.focus())
   }
 
   const closeVoiceover = (): void => {
@@ -185,7 +190,7 @@ export default function Toolbar() {
             ? 'Returning to Projects…'
             : leaveError
               ? 'Could not return to Projects'
-              : saveStatus(phase, dirty, liveSaveEnabled, lastSavedAt, projectFile)}
+              : saveStatus(phase, dirty, liveSaveEnabled, lastSavedAt, projectFile, saveFilePicker)}
         </span>
         {!closing && recoveryCopyStatus && (
           <span
@@ -200,7 +205,6 @@ export default function Toolbar() {
           </span>
         )}
       </div>
-      <span className="placeholder-note">S splits at playhead · Del ripple-deletes</span>
       <div className="toolbar-actions">
         <button
           ref={commandButtonRef}
@@ -220,88 +224,51 @@ export default function Toolbar() {
         </button>
         <button
           type="button"
-          className="toolbar-button toolbar-projects"
-          disabled={busy}
-          onClick={() => void openProjects()}
-        >
-          Projects
-        </button>
-        <button
-          type="button"
           className="toolbar-button"
           disabled={busy}
-          title="Save to the current .myrelith; the first save asks where to store it"
+          title={saveFilePicker
+            ? 'Save to the current .myrelith file or choose a location on first save'
+            : downloadHint}
           onClick={() => void saveActiveProject()}
         >
           Save
         </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          disabled={busy}
-          title="Choose a new .myrelith file and enable live save"
-          onClick={() => void saveActiveProjectAs()}
-        >
-          Save As
-        </button>
-        <button
-          ref={collectButtonRef}
-          type="button"
-          className="toolbar-button"
-          aria-haspopup="dialog"
-          aria-expanded={collectOpen}
+        <ToolbarMenu
+          label="Project"
+          trigger={projectButtonRef}
           disabled={closing}
-          title="Copy referenced media into a local archive folder without changing Save"
-          onClick={() => setCollectOpen(true)}
-        >
-          Collect media
-        </button>
-        <button
-          ref={captionsButtonRef}
-          type="button"
-          className="toolbar-button"
-          aria-haspopup="dialog"
-          aria-expanded={captionsOpen}
+          actions={[
+            { label: 'Projects', disabled: busy, run: () => void openProjects() },
+            {
+              label: 'Save As',
+              disabled: busy,
+              title: saveFilePicker ? 'Choose a new .myrelith file and enable live save' : downloadHint,
+              run: () => void saveActiveProjectAs(),
+            },
+            {
+              label: 'Collect media',
+              dialog: true,
+              title: 'Copy referenced media into a local archive folder without changing Save',
+              run: () => setCollectOpen(true),
+            },
+            {
+              label: 'OTIO',
+              dialog: true,
+              title: 'Import or export OpenTimelineIO JSON',
+              run: () => setOtioOpen(true),
+            },
+          ]}
+        />
+        <ToolbarMenu
+          label="Tools"
+          trigger={toolsButtonRef}
           disabled={closing}
-          onClick={() => setCaptionsOpen(true)}
-        >
-          Captions
-        </button>
-        <button
-          ref={otioButtonRef}
-          type="button"
-          className="toolbar-button"
-          aria-haspopup="dialog"
-          aria-expanded={otioOpen}
-          disabled={closing}
-          title="Import or export OpenTimelineIO JSON"
-          onClick={() => setOtioOpen(true)}
-        >
-          OTIO
-        </button>
-        {pluginUi && (
-          <button
-            type="button"
-            className="toolbar-button"
-            aria-haspopup="dialog"
-            aria-expanded={pluginUi.manager.open}
-            disabled={closing}
-            onClick={() => pluginUi.manager.openManager()}
-          >
-            Plugins
-          </button>
-        )}
-        <button
-          ref={settingsButtonRef}
-          type="button"
-          className="toolbar-button"
-          aria-haspopup="dialog"
-          aria-expanded={settingsOpen}
-          disabled={closing}
-          onClick={() => setSettingsOpen(true)}
-        >
-          Settings
-        </button>
+          actions={[
+            { label: 'Captions', dialog: true, run: () => setCaptionsOpen(true) },
+            ...(pluginUi ? [{ label: 'Plugins', dialog: true, run: () => pluginUi.manager.openManager() }] : []),
+            { label: 'Settings', dialog: true, run: () => setSettingsOpen(true) },
+          ]}
+        />
         <VoiceoverIndicator
           buttonRef={voiceoverButtonRef}
           open={voiceoverOpen}

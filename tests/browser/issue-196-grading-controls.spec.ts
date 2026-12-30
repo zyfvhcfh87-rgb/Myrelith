@@ -85,6 +85,7 @@ test('native 33 LUT reuse, adjustment animation and static text/bus controls pre
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('console', (message) => { if (['warning', 'error'].includes(message.type())) problems.push(message.text()) })
   await gradingProject(page)
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   const bus = page.locator('.video-bus-inspector')
   await bus.getByText('Track and master video effects', { exact: true }).click()
   await bus.getByRole('button', { name: 'Add LUT…', exact: true }).click()

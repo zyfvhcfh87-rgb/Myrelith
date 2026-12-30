@@ -47,11 +47,9 @@ function previewTransform(plan: VideoStabilizationPlan, localFrame: number): Tra
 export default function StabilizationEditor({
   clip,
   locked,
-  playheadFrame,
 }: {
   clip: Clip
   locked: boolean
-  playheadFrame: number
 }) {
   const doc = useDocumentStore((state) => state.doc)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -61,6 +59,7 @@ export default function StabilizationEditor({
   const [smoothingRadiusFrames, setSmoothingRadiusFrames] = useState(4)
   const [replaceExisting, setReplaceExisting] = useState(false)
   const [preview, setPreview] = useState(false)
+  const playheadFrame = useTransportStore((state) => preview ? state.playheadFrame : null)
   const [message, setMessage] = useState('Analyze this clip to calculate a safe correction path.')
   const analysisGeneration = useRef(0)
   const invalidateAnalysis = useCallback(() => {
@@ -107,7 +106,7 @@ export default function StabilizationEditor({
   }, [doc, session, settings])
 
   useEffect(() => {
-    if (!preview || !planned?.ok) {
+    if (playheadFrame === null || !planned?.ok) {
       clearOwnedPreview()
       return
     }
@@ -120,7 +119,7 @@ export default function StabilizationEditor({
       transform: previewTransform(planned.plan, localFrame),
       visual: clipVisualSettings(clip),
     })
-  }, [clip, planned, playheadFrame, preview])
+  }, [clip, planned, playheadFrame])
 
   const analyze = async (): Promise<void> => {
     const generation = ++analysisGeneration.current

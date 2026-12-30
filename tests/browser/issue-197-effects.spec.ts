@@ -12,6 +12,7 @@ test('preserved invalid bus parameters stay visible and Reset repairs them in on
     effect.params.exposure = 'broken'; effect.params.future = 'keep'
     doc.masterVideoEffects = [effect]; store.getState().setDoc(doc)
   })
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   await page.getByText('Track and master video effects', { exact: true }).click()
   const stack = page.getByRole('list', { name: /Master video effect stack$/ })
   await expect(stack).toContainText('invalid:')
@@ -126,7 +127,7 @@ async function seedProject(page: Page) {
     const transport = (await import(transportPath)).useTransportStore
     transport.getState().setSelectedClip('Source'); transport.getState().setPlayheadFrame(15)
   })
-  await expect(page.getByRole('button', { name: 'Copy attributes', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Video', exact: true })).toBeVisible()
 }
 
 async function select(page: Page, ids: string[], frame: number) {
@@ -176,6 +177,7 @@ test('seam editing paints a dip midpoint in Program and exposes registry-backed 
   await page.getByTestId('transition-submit-First-Second').click()
   await expect.poll(() => pixel(page)).toEqual([64, 128, 192, 255])
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   const master = page.getByRole('region', { name: 'Master audio effects' })
   await master.getByRole('button', { name: 'Add noise reduction' }).click()
   await expect(master.getByRole('spinbutton', { name: 'Amount (%)' })).toHaveValue('50')
@@ -189,6 +191,7 @@ test('copy/paste preserves animated appearance, fresh ids, unknown intent and on
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(80)
   const sourcePixel = await pixel(page)
+  await page.getByRole('button', { name: 'Timing & Attributes', exact: true }).click()
   await page.getByRole('button', { name: 'Copy attributes', exact: true }).click()
   await select(page, ['First', 'Second'], 75)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(180)
@@ -235,6 +238,8 @@ test('checked effects copy, keyboard dialog, narrow layout, reset and stale repl
   await page.getByLabel('Select effect 1: Color adjustment').check()
   await page.getByRole('button', { name: 'Copy selected effects' }).click()
   await select(page, ['First'], 75)
+  await page.getByRole('tab', { name: 'Video', exact: true }).click()
+  await page.getByRole('button', { name: 'Timing & Attributes', exact: true }).click()
   const paste = page.getByRole('button', { name: 'Paste attributes…', exact: true })
   await paste.focus(); await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Paste attributes' })
@@ -306,6 +311,7 @@ test('local presets capture static rendered values, persist across reload, renam
   await expect(dialog).toContainText('unavailable; preserved and bypassed')
   await page.keyboard.press('Escape')
   await select(page, ['First', 'Second'], 75)
+  await expect(dialog).not.toBeAttached()
   const before = await snapshot(page)
   await page.getByRole('button', { name: 'Browse effects…', exact: true }).click()
   dialog = page.getByRole('dialog', { name: 'Effect browser' })
@@ -375,7 +381,8 @@ test('new effect controls coexist with an installed trusted plugin, local preset
   test.setTimeout(150_000)
   const errors = problems(page)
   await seedProject(page)
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Plugins', exact: true }).click()
   const manager = page.getByRole('dialog', { name: 'Manage plugins' })
   await manager.getByLabel('Choose a plugin package').setInputFiles('samples/plugins/audited-invert-v1/audited-invert-v1.myrelith-plugin')
   const review = page.getByRole('dialog', { name: 'Review Audited Invert' })
@@ -595,6 +602,7 @@ test('video bus controls apply once, reject clip-only effects, reuse presets and
   const errors = problems(page)
   await seedProject(page); await select(page, ['First'], 75)
   await expect.poll(async () => (await pixel(page))[2]).toBeGreaterThan(180)
+  await page.getByRole('tab', { name: 'Bus', exact: true }).click()
   const bus = page.locator('.video-bus-inspector')
   await bus.locator('summary').click()
   const firstTrack = (await snapshot(page)).project.sequences[0].tracks[0].id

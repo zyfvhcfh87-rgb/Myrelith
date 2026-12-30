@@ -39,8 +39,8 @@ beforeEach(() => {
 afterEach(() => { cancelMotionTracking('source'); useTransportStore.getState().resetTransport(); useMotionTrackingSelectionStore.getState().clear() })
 
 function Harness() {
-  const doc = useDocumentStore((state) => state.doc), playheadFrame = useTransportStore((state) => state.playheadFrame)
-  return <MotionTrackingEditor clip={doc.tracks[0]!.clips[0]!} locked={doc.tracks[0]!.locked} playheadFrame={playheadFrame} />
+  const doc = useDocumentStore((state) => state.doc)
+  return <MotionTrackingEditor clip={doc.tracks[0]!.clips[0]!} locked={doc.tracks[0]!.locked} />
 }
 function editDoc(edit: (doc: TimelineDoc) => void) {
   act(() => { const doc = structuredClone(useDocumentStore.getState().doc); edit(doc); useDocumentStore.getState().setDoc(doc) })
