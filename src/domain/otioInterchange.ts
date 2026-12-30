@@ -1333,6 +1333,9 @@ function exportTrack(
         candidate.fromClipId === previousClip?.id && candidate.toClipId === clip.id
       ))
       if (transition) {
+        if (transition.type !== 'crossfade') {
+          addLoss(log, 'transition', `${path}.transitions[${transition.id}]`, `${transition.type} exported as a dissolve`)
+        }
         const half = Math.floor(transition.durationFrames / 2)
         children.push({
           OTIO_SCHEMA: 'Transition.1',

@@ -19,7 +19,7 @@ import {
 } from './audioEffectStack'
 
 describe('audio-effect registry and identity evaluation', () => {
-  test('creates independent versioned defaults for the four built-ins', () => {
+  test('creates independent versioned defaults for built-ins', () => {
     const eq = createParametricEqEffect('afx-eq')
     const compressor = createCompressorEffect('afx-comp')
     const limiter = createLimiterEffect('afx-lim')

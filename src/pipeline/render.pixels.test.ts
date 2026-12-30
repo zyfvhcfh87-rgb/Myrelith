@@ -24,6 +24,7 @@ import {
   createPluginVideoEffectContributionSnapshot,
   type PluginVideoEffectContributionSnapshot,
 } from '../domain/pluginVideoEffectStagePlan'
+import { fullResolutionPresentationProfile } from '../domain/presentationProfile'
 import { videoCompositionPlanAtFrame } from '../domain/videoCompositionPlan'
 import {
   compositeFrame,
@@ -434,6 +435,7 @@ class PixelCanvas {
 }
 
 function parseColor(fillStyle: Composite2D['fillStyle']): Pixel {
+  if (fillStyle === '#ffffff') return [1, 1, 1, 1]
   if (fillStyle === '#000000') return [0, 0, 0, 1]
   throw new Error(`Unsupported pixel-test fill: ${String(fillStyle)}`)
 }
@@ -639,6 +641,7 @@ async function render(
   pluginContributions?: PluginVideoEffectContributionSnapshot,
   videoEffectStageExecutor?: VideoEffectStageExecutor | null,
   grading?: ColorGradingFrame,
+  reason?: 'paused' | 'export',
 ) {
   const output = new PixelCanvas(doc.width, doc.height)
   const surfaces = makeProvider(doc.width, doc.height)
@@ -661,12 +664,22 @@ async function render(
     output.context,
     source.source,
     surfaces.provider,
-    undefined,
+    reason && fullResolutionPresentationProfile(doc, reason),
     undefined,
     videoEffectStageExecutor,
     grading,
   )
   return { output, surfaces, requests: source.requests, result }
+}
+
+async function renderTransition(doc: TimelineDoc, frame: number, sources: Record<string, RenderFrameSource>) {
+  const preview = await render(doc, frame, sources, undefined, undefined, undefined, 'paused')
+  const exported = await render(doc, frame, sources, undefined, undefined, undefined, 'export')
+  expect(exported.output.premultiplied).toEqual(preview.output.premultiplied)
+  expect(exported.requests).toEqual(preview.requests)
+  expect(exported.result.missing).toEqual([])
+  expect(preview.result.missing).toEqual([])
+  return preview
 }
 
 describe('compositeFrame pixel goldens', () => {
@@ -849,6 +862,48 @@ describe('compositeFrame pixel goldens', () => {
     expect(upper.blendMode).toBe('future-soft-light')
   })
 
+  test.each([
+    ['wipe-left', [10, 20, 30, 80], [10, 20, 70, 80], [10, 60, 70, 80]],
+    ['wipe-right', [50, 20, 30, 40], [50, 60, 30, 40], [50, 60, 70, 40]],
+    ['slide-left', [20, 30, 40, 50], [30, 40, 50, 60], [40, 50, 60, 70]],
+    ['slide-right', [80, 10, 20, 30], [70, 80, 10, 20], [60, 70, 80, 10]],
+  ] as const)('%s moves a clean edge without stretching either leg', async (type, first, middle, last) => {
+    const track = transitionTrack(makeClip('a', 'a', 0, 3), makeClip('b', 'b', 3, 3, {
+      sourceRange: { startFrame: 10, durationFrames: 3 },
+    }), 3)
+    track.transitions[0].type = type
+    const stripe = (start: number) => horizontalColors([0, 10, 20, 30].map((n) => [start + n, 0, 0, 255]), 2)
+    const doc = makeDoc([track], 4, 2)
+    for (const [index, expected] of [first, middle, last].entries()) {
+      const { output, result } = await renderTransition(doc, index + 2, { a: stripe(10), b: stripe(50) })
+      expect(result.missing).toEqual([])
+      expect([0, 1, 2, 3].map((x) => output.rgbaAt(x, 0)[0])).toEqual(expected)
+    }
+  })
+
+  test.each(['dip-to-black', 'dip-to-white'] as const)('%s keeps transformed transparency and a fully solid midpoint', async (type) => {
+    const lower = makeTrack('lower', [makeClip('base', 'green', 0, 6)])
+    const from = makeClip('a', 'red', 0, 3, { opacity: 0.5 })
+    from.transform.x = 1
+    const to = makeClip('b', 'blue', 3, 3, { sourceRange: { startFrame: 10, durationFrames: 3 } })
+    const track = transitionTrack(from, to, 3)
+    track.transitions[0].type = type
+    const doc = makeDoc([lower, track])
+    const frames = {
+      red: solid(5, 5, [255, 0, 0, 255]), green: solid(5, 5, [0, 255, 0, 255]),
+      blue: solid(5, 5, [0, 0, 255, 255]),
+    }
+    const white = type === 'dip-to-white'
+    const first = await renderTransition(doc, 2, frames)
+    const middle = await renderTransition(doc, 3, frames)
+    const last = await renderTransition(doc, 4, frames)
+    expect(first.output.rgbaAt(0, 2)).toEqual(white ? [128, 255, 128, 255] : [0, 128, 0, 255])
+    expect(first.output.rgbaAt(2, 2)).toEqual(white ? [191, 191, 128, 255] : [64, 64, 0, 255])
+    expect(middle.output.rgbaAt(2, 2)).toEqual(white ? [255, 255, 255, 255] : [0, 0, 0, 255])
+    expect(middle.requests).toEqual(['green@3'])
+    expect(last.output.rgbaAt(2, 2)).toEqual(white ? [128, 128, 255, 255] : [0, 0, 128, 255])
+  })
+
   test('opaque crossfade follows the exact quarter/midpoint/quarter sweep', async () => {
     const from = makeClip('from', 'red', 0, 3, {
       sourceRange: { startFrame: 10, durationFrames: 3 },
@@ -862,9 +917,9 @@ describe('compositeFrame pixel goldens', () => {
       blue: solid(5, 5, [0, 0, 255, 255]),
     }
 
-    const first = await render(doc, 2, frames)
-    const middle = await render(doc, 3, frames)
-    const last = await render(doc, 4, frames)
+    const first = await renderTransition(doc, 2, frames)
+    const middle = await renderTransition(doc, 3, frames)
+    const last = await renderTransition(doc, 4, frames)
 
     expect(first.output.rgbaAt(2, 2)).toEqual([191, 0, 64, 255])
     expect(middle.output.rgbaAt(2, 2)).toEqual([128, 0, 128, 255])

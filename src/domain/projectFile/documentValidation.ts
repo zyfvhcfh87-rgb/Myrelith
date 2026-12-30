@@ -1,3 +1,4 @@
+import { isTransitionType } from '../transitionTypes'
 import { captionProjectIntentError } from '../captionIntentBudget'
 import { projectCropAnimationError } from '../projectCropAnimation'
 import { projectTitleAnimationError } from '../animationProjectBudget'
@@ -329,7 +330,7 @@ function validateTransition(
   stringValue(transition.id, `${path}.id`, PROJECT_FILE_LIMITS.maxIdCharacters)
   if (context.transitionIds.has(transition.id)) fail(`${path}.id`, 'duplicate transition id')
   context.transitionIds.add(transition.id)
-  if (transition.type !== 'crossfade') fail(`${path}.type`, 'expected crossfade')
+  if (!isTransitionType(transition.type)) fail(`${path}.type`, 'unknown transition type')
   stringValue(transition.fromClipId, `${path}.fromClipId`, PROJECT_FILE_LIMITS.maxIdCharacters)
   stringValue(transition.toClipId, `${path}.toClipId`, PROJECT_FILE_LIMITS.maxIdCharacters)
   safeInteger(transition.durationFrames, `${path}.durationFrames`, 1)

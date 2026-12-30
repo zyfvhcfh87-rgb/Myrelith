@@ -5,9 +5,9 @@ import { locateClip, locateTrackTransitions, newTransitionId, reject, validTrans
 import type { CrossfadeSettings } from './operationTypes';
 
 /**
- * Add one centered visual crossfade at an existing touching video seam.
+ * Add one centered visual transition at an existing touching video seam.
  * The transition id is minted internally; callers identify the seam by its
- * ordered outgoing/incoming clip ids. A crossfade is rejected unless the
+ * ordered outgoing/incoming clip ids. A transition is rejected unless the
  * canonical render geometry resolves and its half-open window is disjoint
  * from every other valid transition window on the track.
  */
@@ -17,6 +17,7 @@ export function addCrossfade(
   toClipId: ClipId,
   durationFrames: number,
   audio: Transition['audio'] = { enabled: true, curve: 'equal-power' },
+  type: Transition['type'] = 'crossfade',
 ): TimelineDoc {
   const op = 'addCrossfade'
   if (!Number.isSafeInteger(durationFrames) || durationFrames < 1) {
@@ -67,7 +68,7 @@ export function addCrossfade(
 
   const transition: Transition = {
     id: newTransitionId(track),
-    type: 'crossfade',
+    type,
     fromClipId,
     toClipId,
     durationFrames,
@@ -98,10 +99,11 @@ export function addCrossfadeWithSourceBounds(
   durationFrames: number,
   catalog: SourceBoundsCatalog,
   audio: Transition['audio'] = { enabled: true, curve: 'equal-power' },
+  type: Transition['type'] = 'crossfade',
 ): TimelineDoc {
   const from = locateClip(doc, fromClipId)
   if (!from) {
-    return addCrossfade(doc, fromClipId, toClipId, durationFrames, audio)
+    return addCrossfade(doc, fromClipId, toClipId, durationFrames, audio, type)
   }
   const evaluation = evaluateCrossfadeDraft(
     doc,
@@ -111,6 +113,7 @@ export function addCrossfadeWithSourceBounds(
     durationFrames,
     catalog,
     audio,
+    type,
   )
   if (evaluation.status !== 'available') {
     const maximum = evaluation.status === 'unavailable'
@@ -123,7 +126,7 @@ export function addCrossfadeWithSourceBounds(
       `${evaluation.reason}${maximum}`,
     )
   }
-  return addCrossfade(doc, fromClipId, toClipId, durationFrames, audio)
+  return addCrossfade(doc, fromClipId, toClipId, durationFrames, audio, type)
 }
 
 /**
@@ -174,7 +177,7 @@ export function setCrossfadeDuration(
   return withTrack(doc, loc.trackIndex, nextTrack)
 }
 
-/** Replace duration and audio intent together as one immutable edit. */
+/** Replace visual type, duration and audio intent together as one immutable edit. */
 export function setCrossfadeSettings(
   doc: TimelineDoc,
   trackId: TrackId,
@@ -212,7 +215,8 @@ export function setCrossfadeSettings(
   const loc = locations[0]
   if (loc.track.locked) return reject(doc, op, `track ${loc.track.id} is locked`)
   if (
-    loc.transition.durationFrames === settings.durationFrames
+    loc.transition.type === (settings.type ?? loc.transition.type)
+    && loc.transition.durationFrames === settings.durationFrames
     && loc.transition.audio.enabled === settings.audio.enabled
     && loc.transition.audio.curve === settings.audio.curve
   ) return doc
@@ -220,6 +224,7 @@ export function setCrossfadeSettings(
   const transitions = loc.track.transitions.slice()
   transitions[loc.transitionIndex] = {
     ...loc.transition,
+    type: settings.type ?? loc.transition.type,
     durationFrames: settings.durationFrames,
     audio: { ...settings.audio },
   }
@@ -249,6 +254,7 @@ export function setCrossfadeSettingsWithSourceBounds(
     settings.durationFrames,
     catalog,
     settings.audio,
+    settings.type,
   )
   if (evaluation.status !== 'available') {
     const maximum = evaluation.status === 'unavailable'

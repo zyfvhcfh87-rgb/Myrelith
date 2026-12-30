@@ -2,6 +2,7 @@
  * State-layer facade for pure editor facts consumed by React surfaces.
  * Keeping these exports here preserves the ui -> state -> domain direction.
  */
+export { TRANSITION_LABELS, isTransitionType, transitionName } from '../domain/transitionTypes'
 export { CLIP_ATTRIBUTE_LABELS } from '../domain/clipAttributes'
 
 export {
@@ -19,23 +20,11 @@ export {
   audioEffectAppendBudgetError,
 } from '../domain/audioEffectBounds'
 export {
-  COMPRESSOR_EFFECT_TYPE,
-  COMPRESSOR_EFFECT_VERSION,
-  COMPRESSOR_LIMITS,
-  createCompressorEffect,
-  createLimiterEffect,
-  createNoiseGateEffect,
-  createParametricEqEffect,
+  AUDIO_EFFECT_REGISTRATIONS,
   EQ_BAND_GAIN_LIMITS,
   EQ_BAND_FREQ_LIMITS,
   EQ_BAND_Q_LIMITS,
   EQ_BAND_TYPES,
-  LIMITER_EFFECT_TYPE,
-  LIMITER_EFFECT_VERSION,
-  LIMITER_LIMITS,
-  NOISE_GATE_EFFECT_TYPE,
-  NOISE_GATE_EFFECT_VERSION,
-  NOISE_GATE_LIMITS,
   PARAMETRIC_EQ_EFFECT_TYPE,
   PARAMETRIC_EQ_EFFECT_VERSION,
   audioEffectRegistration,

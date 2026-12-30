@@ -400,15 +400,21 @@ export interface AudioEffectDescriptor {
   params: Record<string, EffectParamValue>
 }
 
-/**
- * A transition between two adjacent clips on the same track. MVP supports
- * crossfade only; the union grows as implementations land.
- */
+export type TransitionType =
+  | 'crossfade'
+  | 'dip-to-black'
+  | 'dip-to-white'
+  | 'wipe-left'
+  | 'wipe-right'
+  | 'slide-left'
+  | 'slide-right'
+
+/** A transition between two adjacent clips on the same track. */
 export interface Transition {
   /** Unique transition-instance id. */
   id: TransitionId
-  /** Transition implementation key. MVP: crossfade only. */
-  type: 'crossfade'
+  /** Visual implementation, independent of linked audio intent. */
+  type: TransitionType
   /** Clip on the outgoing (earlier) side. Must be on the owning track. */
   fromClipId: ClipId
   /** Clip on the incoming (later) side. Must be on the owning track. */
@@ -855,7 +861,7 @@ export interface CaptionTrack {
  * never stored, so it cannot go stale.
  */
 export interface TimelineDoc {
-  /** Schema version for forward-compatible project files. Currently 21. */
+  /** Schema version for forward-compatible project files. */
   schemaVersion: number
   /** Unique document id. */
   id: string

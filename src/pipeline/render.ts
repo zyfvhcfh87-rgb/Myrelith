@@ -60,7 +60,7 @@ import { textPropsValidationError } from '../domain/textOverlay'
 import {
   videoCompositionRequests,
   videoCompositionRequestKey,
-  type PlannedCrossfadeFrameRequest,
+  type CrossfadeCompositionItem,
   type VideoCompositionPlan,
   type TextOverlayPlanItem,
   type TitleCompositionPlanItem,
@@ -439,16 +439,13 @@ async function compositeAdmittedFrame(
           doc,
           ctx,
           transitionSurfaceProvider,
-          item.requests,
-          item.blendMode,
+          item,
           imagesByRequestKey,
           drawn,
           missing,
           presentationScale,
           lensRemapProvider,
           videoEffectStageExecutor,
-          item.frame,
-          item.trackEffects,
           grading,
         )
         continue
@@ -820,26 +817,24 @@ function idsNotIn(left: ClipId[], right: ClipId[]): ClipId[] {
 }
 
 /**
- * Render complete legs normally, add their weighted premultiplied pixels
- * with Porter-Duff plus (`lighter`), then source-over the isolated group onto
- * lower tracks exactly once.
+ * Render complete legs before weighting or spatial clipping. Apply the
+ * track bus and blend the isolated transition over lower tracks once.
  */
 async function compositeTransitionGroup(
   doc: TimelineDoc,
   destination: Composite2D,
   surfaceProvider: TransitionSurfaceProvider,
-  requests: readonly [PlannedCrossfadeFrameRequest, PlannedCrossfadeFrameRequest],
-  blendMode: BlendModeResolution,
+  item: CrossfadeCompositionItem,
   imagesByRequestKey: ReadonlyMap<string, RenderFrameSource | null>,
   drawn: ClipId[],
   missing: ClipId[],
   presentationScale: { readonly x: number; readonly y: number },
   lensRemapProvider: LensRemapProvider | null | undefined,
   videoEffectStageExecutor: VideoEffectStageExecutor | null | undefined,
-  timelineFrame: number,
-  trackEffects: readonly EffectDescriptor[] = [],
   grading?: ColorGradingFrame,
 ): Promise<void> {
+  const { requests, transitionType, progress, blendMode, frame: timelineFrame, trackEffects = [] } = item
+  const dip = transitionType === 'dip-to-black' || transitionType === 'dip-to-white'
   const ready: ClipId[] = []
   const size = surfaceSize(doc, presentationScale)
   let borrowedSurfaces: TransitionSurfaces | null = null
@@ -848,7 +843,16 @@ async function compositeTransitionGroup(
     const surfaces = surfaceProvider.get()
     borrowedSurfaces = surfaces
     inPresentationSpace(surfaces.group.ctx, presentationScale, () => {
-      clearSurface(surfaces.group.ctx, doc)
+      const group = surfaces.group.ctx
+      clearSurface(group, doc)
+      if (dip) {
+        // A third, solid leg needs no surface. Add the weighted clip below
+        // using plus so transparent pixels still show the lower tracks.
+        group.globalAlpha = 1 - Math.abs(2 * progress - 1)
+        group.globalCompositeOperation = 'source-over'
+        group.fillStyle = transitionType === 'dip-to-black' ? '#000000' : '#ffffff'
+        group.fillRect(0, 0, doc.width, doc.height)
+      }
     })
 
     for (const request of requests) {
@@ -915,22 +919,31 @@ async function compositeTransitionGroup(
           )
         }
 
-        inPresentationSpace(surfaces.group.ctx, presentationScale, () => {
-          surfaces.group.ctx.globalAlpha = request.weight
-            * (pixelEffects ? request.opacity : 1)
-          surfaces.group.ctx.globalCompositeOperation = 'lighter'
-          surfaces.group.ctx.drawImage(
-            surfaces.leg.canvas,
-            0,
-            0,
-            size.width,
-            size.height,
-            0,
-            0,
-            doc.width,
-            doc.height,
-          )
-        })
+        const group = surfaces.group.ctx
+        const opacity = request.weight * (pixelEffects ? request.opacity : 1)
+        if (transitionType === 'crossfade' || dip) {
+          inPresentationSpace(group, presentationScale, () => {
+            group.globalAlpha = opacity
+            group.globalCompositeOperation = 'lighter'
+            group.drawImage(surfaces.leg.canvas, 0, 0, size.width, size.height, 0, 0, doc.width, doc.height)
+          })
+        } else {
+          // Crop both completed legs at one shared physical pixel boundary.
+          // Wipes keep source coordinates, pushes take the opposite edge.
+          const leftward = transitionType === 'wipe-left' || transitionType === 'slide-left'
+          const slide = transitionType === 'slide-left' || transitionType === 'slide-right'
+          const incoming = request.role === 'to'
+          const reveal = Math.round(progress * size.width)
+          const width = incoming ? reveal : size.width - reveal
+          const dx = incoming === leftward ? size.width - width : 0
+          const sx = slide ? size.width - width - dx : dx
+          group.save()
+          try {
+            group.globalAlpha = opacity
+            group.globalCompositeOperation = 'source-over'
+            if (width > 0) group.drawImage(surfaces.leg.canvas, sx, 0, width, size.height, dx, 0, width, size.height)
+          } finally { group.restore() }
+        }
         ready.push(request.clip.id)
       } catch (e) {
         rethrowLensRemapUnavailable(e)
@@ -943,7 +956,7 @@ async function compositeTransitionGroup(
       }
     }
 
-    if (ready.length === 0) return
+    if (ready.length === 0 && !dip) return
     await applyVideoBusToSurface(surfaces.group.ctx, trackEffects, doc, presentationScale, grading, surfaceProvider.pixelEffectsGpu)
 
     blitSurface(destination, surfaces.group.canvas, size, doc, 1, blendMode)
