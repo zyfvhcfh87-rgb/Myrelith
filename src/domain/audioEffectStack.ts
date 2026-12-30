@@ -16,6 +16,8 @@ export const LIMITER_EFFECT_TYPE = 'builtin.limiter' as const
 export const LIMITER_EFFECT_VERSION = 1 as const
 export const NOISE_GATE_EFFECT_TYPE = 'builtin.noise-gate' as const
 export const NOISE_GATE_EFFECT_VERSION = 1 as const
+export const NOISE_REDUCTION_EFFECT_TYPE = 'noise-reduction' as const
+export const NOISE_REDUCTION_EFFECT_VERSION = 1 as const
 export const JS_STEREO_BLOCK_CAPABILITY = 'js-stereo-block' as const
 
 export const EQ_BAND_TYPES = Object.freeze([
@@ -154,6 +156,17 @@ export const DEFAULT_NOISE_GATE_PARAMS: Readonly<NoiseGateParams> = Object.freez
   rangeDb: 80,
 })
 
+export const NOISE_REDUCTION_LIMITS = Object.freeze({
+  amount: Object.freeze({ min: 0, max: 100, step: 1, label: 'Amount (%)' }),
+  thresholdDb: Object.freeze({ min: -72, max: -12, step: 0.1, label: 'Threshold (dB)' }),
+  smoothingMs: Object.freeze({ min: 10, max: 250, step: 1, label: 'Smoothing (ms)' }),
+  highPassHz: Object.freeze({ min: 20, max: 300, step: 1, label: 'High-pass (Hz)' }),
+})
+
+export const DEFAULT_NOISE_REDUCTION_PARAMS = Object.freeze({
+  amount: 50, thresholdDb: -42, smoothingMs: 60, highPassHz: 80,
+})
+
 export type AudioEffectCapability = typeof JS_STEREO_BLOCK_CAPABILITY
 
 export type AudioEffectResolutionStatus = 'ready' | 'disabled' | 'invalid' | 'unsupported'
@@ -171,6 +184,10 @@ export interface AudioEffectRegistration {
   readonly version: number
   readonly label: string
   readonly capabilities: readonly AudioEffectCapability[]
+  /** Numeric processors expose the same limits to the inspector and validator. */
+  readonly numericFields?: Readonly<Record<string, {
+    readonly label: string; readonly min: number; readonly max: number; readonly step: number
+  }>>
   readonly defaultParams: Readonly<Record<string, EffectParamValue>>
   readonly validateParams: (params: Readonly<Record<string, EffectParamValue>>) => string | null
 }
@@ -232,6 +249,7 @@ const COMPRESSOR_REGISTRATION: AudioEffectRegistration = Object.freeze({
   label: 'Compressor',
   capabilities: Object.freeze([JS_STEREO_BLOCK_CAPABILITY]),
   defaultParams: DEFAULT_COMPRESSOR_PARAMS,
+  numericFields: COMPRESSOR_LIMITS,
   validateParams: limitsValidator(COMPRESSOR_LIMITS),
 })
 
@@ -241,6 +259,7 @@ const LIMITER_REGISTRATION: AudioEffectRegistration = Object.freeze({
   label: 'Limiter',
   capabilities: Object.freeze([JS_STEREO_BLOCK_CAPABILITY]),
   defaultParams: DEFAULT_LIMITER_PARAMS,
+  numericFields: LIMITER_LIMITS,
   validateParams: limitsValidator(LIMITER_LIMITS),
 })
 
@@ -250,7 +269,18 @@ const NOISE_GATE_REGISTRATION: AudioEffectRegistration = Object.freeze({
   label: 'Noise gate',
   capabilities: Object.freeze([JS_STEREO_BLOCK_CAPABILITY]),
   defaultParams: DEFAULT_NOISE_GATE_PARAMS,
+  numericFields: NOISE_GATE_LIMITS,
   validateParams: limitsValidator(NOISE_GATE_LIMITS),
+})
+
+const NOISE_REDUCTION_REGISTRATION: AudioEffectRegistration = Object.freeze({
+  type: NOISE_REDUCTION_EFFECT_TYPE,
+  version: NOISE_REDUCTION_EFFECT_VERSION,
+  label: 'Noise reduction',
+  capabilities: Object.freeze([JS_STEREO_BLOCK_CAPABILITY]),
+  defaultParams: DEFAULT_NOISE_REDUCTION_PARAMS,
+  numericFields: NOISE_REDUCTION_LIMITS,
+  validateParams: limitsValidator(NOISE_REDUCTION_LIMITS),
 })
 
 const AUDIO_EFFECT_REGISTRY = new Map<string, AudioEffectRegistration>([
@@ -258,7 +288,10 @@ const AUDIO_EFFECT_REGISTRY = new Map<string, AudioEffectRegistration>([
   [COMPRESSOR_EFFECT_TYPE, COMPRESSOR_REGISTRATION],
   [LIMITER_EFFECT_TYPE, LIMITER_REGISTRATION],
   [NOISE_GATE_EFFECT_TYPE, NOISE_GATE_REGISTRATION],
+  [NOISE_REDUCTION_EFFECT_TYPE, NOISE_REDUCTION_REGISTRATION],
 ])
+
+export const AUDIO_EFFECT_REGISTRATIONS = Object.freeze([...AUDIO_EFFECT_REGISTRY.values()])
 
 export function audioEffectRegistration(type: string): AudioEffectRegistration | null {
   return AUDIO_EFFECT_REGISTRY.get(type) ?? null
@@ -313,6 +346,16 @@ export function createNoiseGateEffect(id: string): AudioEffectDescriptor {
     version: NOISE_GATE_EFFECT_VERSION,
     enabled: true,
     params: { ...DEFAULT_NOISE_GATE_PARAMS },
+  }
+}
+
+export function createNoiseReductionEffect(id: string): AudioEffectDescriptor {
+  return {
+    id,
+    type: NOISE_REDUCTION_EFFECT_TYPE,
+    version: NOISE_REDUCTION_EFFECT_VERSION,
+    enabled: true,
+    params: { ...DEFAULT_NOISE_REDUCTION_PARAMS },
   }
 }
 

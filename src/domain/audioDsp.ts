@@ -283,6 +283,75 @@ function noiseGateStage(effect: AudioEffectDescriptor, sampleRate: number): Stag
   }
 }
 
+/** One three-way Linkwitz-Riley channel. Allocate delay lines only at setup. */
+function reductionChannel(sampleRate: number, highPassHz: number) {
+  const filter = (coeffs: BiquadCoeffs) => {
+    const state = emptyBiquad()
+    return (sample: number) => processBiquad(sample, coeffs, state)
+  }
+  const rumble = filter(rbjCoeffs('highpass', highPassHz, Math.SQRT1_2, 0, sampleRate))
+  const lower = rbjCoeffs('lowpass', 250, Math.SQRT1_2, 0, sampleRate)
+  const upper = rbjCoeffs('lowpass', 3500, Math.SQRT1_2, 0, sampleRate)
+  // LR4 low + high equals the second-order all-pass with the same poles.
+  // Subtracting low from that sum yields high. Match the upper split's phase
+  // on the low branch too, so fully open bands recombine with flat magnitude.
+  const allPass = (c: BiquadCoeffs) => filter({ ...c, b0: c.a2, b1: c.a1, b2: 1 })
+  const low1 = filter(lower), low2 = filter(lower), lowerSum = allPass(lower)
+  const mid1 = filter(upper), mid2 = filter(upper), upperSum = allPass(upper)
+  const alignLow = allPass(upper)
+  return {
+    low: 0, mid: 0, high: 0,
+    split(sample: number) {
+      const input = rumble(sample)
+      const low = low2(low1(input))
+      const rest = lowerSum(input) - low
+      this.low = alignLow(low)
+      this.mid = mid2(mid1(rest))
+      this.high = upperSum(rest) - this.mid
+    },
+  }
+}
+
+function noiseReductionStage(effect: AudioEffectDescriptor, sampleRate: number): Stage | null {
+  const { amount, thresholdDb, smoothingMs, highPassHz } = effect.params
+  if (typeof amount !== 'number' || typeof thresholdDb !== 'number'
+    || typeof smoothingMs !== 'number' || typeof highPassHz !== 'number' || amount === 0) return null
+  const l = reductionChannel(sampleRate, highPassHz)
+  const r = reductionChannel(sampleRate, highPassHz)
+  const threshold = dbToGain(thresholdDb)
+  const floor = dbToGain(-24 * amount / 100)
+  const release = attackReleaseCoef(smoothingMs / 1000, sampleRate)
+  const attack = attackReleaseCoef(0.0003, sampleRate)
+  const bandDetector = () => {
+    let envelope = 0
+    let gain = floor
+    return (left: number, right: number) => {
+      // Stereo linking preserves the image. Fast opening catches onsets,
+      // slow decay bridges waveform zero crossings and gaps between syllables.
+      const peak = Math.max(Math.abs(left), Math.abs(right))
+      envelope = Math.max(peak, envelope + (peak - envelope) * release)
+      const x = Math.min(1, Math.max(0, (envelope / threshold - 0.5) / 1.5))
+      const target = floor + (1 - floor) * x * x * (3 - 2 * x)
+      gain += (target - gain) * (target > gain ? attack : release)
+      return gain
+    }
+  }
+  const lowGain = bandDetector(), midGain = bandDetector(), highGain = bandDetector()
+  return {
+    process(left, right) {
+      for (let i = 0; i < left.length; i++) {
+        l.split(left[i])
+        r.split(right[i])
+        const low = lowGain(l.low, r.low)
+        const mid = midGain(l.mid, r.mid)
+        const high = highGain(l.high, r.high)
+        left[i] = l.low * low + l.mid * mid + l.high * high
+        right[i] = r.low * low + r.mid * mid + r.high * high
+      }
+    },
+  }
+}
+
 function stageForReadyEffect(
   effect: AudioEffectDescriptor,
   sampleRate: number,
@@ -295,6 +364,9 @@ function stageForReadyEffect(
   }
   if (effect.type === 'builtin.limiter' && effect.version === 1) {
     return limiterStage(effect, sampleRate)
+  }
+  if (effect.type === 'noise-reduction' && effect.version === 1) {
+    return noiseReductionStage(effect, sampleRate)
   }
   if (effect.type === 'builtin.noise-gate' && effect.version === 1) {
     return noiseGateStage(effect, sampleRate)

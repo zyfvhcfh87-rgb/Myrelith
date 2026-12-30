@@ -459,30 +459,35 @@ describe('canonical crossfade planner', () => {
     )).toEqual([29_999, 29_999])
   })
 
-  test('resolves unique aligned linked-audio partners into the same plan', () => {
-    const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
-    const to = clip('video-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
-    const audioFrom = clip('audio-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
-    const audioTo = clip('audio-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
-    const dissolve = transition('av', from.id, to.id, 5)
-    const project = doc([
-      track('V1', 'video', [from, to], [dissolve]),
-      track('A1', 'audio', [audioFrom, audioTo]),
-    ])
-    const bounds = catalog([
-      ['asset-a', exact([0, 10_000_000], [0, 10_000_000])],
-      ['asset-b', exact([0, 10_000_000], [0, 10_000_000])],
-    ])
-    const resolved = resolveCrossfadePlan(project, 'V1', dissolve.id, bounds)
-    expect(resolved.status).toBe('available')
-    if (resolved.status !== 'available') return
-    expect(resolved.plan.audio).toMatchObject({
-      status: 'available',
-      curve: 'equal-power',
-      from: { trackId: 'A1', clip: { id: audioFrom.id }, sourceFrameAtCut: 20 },
-      to: { trackId: 'A1', clip: { id: audioTo.id }, sourceFrameAtCut: 30 },
-    })
-  })
+  test.each(['crossfade', 'dip-to-black', 'dip-to-white', 'wipe-left', 'wipe-right', 'slide-left', 'slide-right'] as const)(
+    'resolves identical linked audio for %s', (type) => {
+      const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
+      const to = clip('video-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
+      const audioFrom = clip('audio-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })
+      const audioTo = clip('audio-to', 'asset-b', 10, 10, 30, { linkGroupId: 'g-b' })
+      const dissolve = transition('av', from.id, to.id, 5)
+      dissolve.type = type
+      const project = doc([
+        track('V1', 'video', [from, to], [dissolve]),
+        track('A1', 'audio', [audioFrom, audioTo]),
+      ])
+      const bounds = catalog([
+        ['asset-a', exact([0, 10_000_000], [0, 10_000_000])],
+        ['asset-b', exact([0, 10_000_000], [0, 10_000_000])],
+      ])
+      const resolved = resolveCrossfadePlan(project, 'V1', dissolve.id, bounds)
+      expect(resolved.status).toBe('available')
+      if (resolved.status !== 'available') return
+      expect(resolved.plan.audio).toMatchObject({
+        status: 'available',
+        curve: 'equal-power',
+        from: { trackId: 'A1', clip: { id: audioFrom.id }, sourceFrameAtCut: 20 },
+        to: { trackId: 'A1', clip: { id: audioTo.id }, sourceFrameAtCut: 30 },
+      })
+      expect(evaluateCrossfadeUpdate(project, 'V1', dissolve.id, 5, bounds, { enabled: true, curve: 'linear' }))
+        .toMatchObject({ status: 'available', plan: { transition: { type }, audio: { ...resolved.plan.audio, curve: 'linear' } } })
+    },
+  )
 
   test('makes stretched linked audio available to the crossfade plan', () => {
     const from = clip('video-from', 'asset-a', 0, 10, 10, { linkGroupId: 'g-a' })

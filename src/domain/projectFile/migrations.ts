@@ -619,6 +619,8 @@ function migrateTimelineDocument(
   if (migrated.schemaVersion === 22) migrated = { ...migrated, schemaVersion: 23 }
   // Caption style/origin are optional; omission keeps historical preset intent.
   if (migrated.schemaVersion === 23) migrated = { ...migrated, schemaVersion: 24 }
+  // Schema 25 widens the visual type only. Keep every authored seam byte-for-byte.
+  if (migrated.schemaVersion === 24) migrated = { ...migrated, schemaVersion: 25 }
   boundedArray(migrated.tracks, '$.document.tracks', PROJECT_FILE_LIMITS.maxTracks)
   const tracks = migrated.tracks.map((trackValue, trackIndex) => {
     const track = record(trackValue, `$.document.tracks[${trackIndex}]`)

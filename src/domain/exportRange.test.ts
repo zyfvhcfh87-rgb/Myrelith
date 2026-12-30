@@ -1,8 +1,9 @@
+import { CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile/projectTypes'
 import {describe,it,expect} from 'vitest'
 import {validateExportRange,exportSampleBoundary} from './exportRange'
 import {audioSampleBoundary} from './time'
 import type {TimelineDoc} from './schema'
-const doc: TimelineDoc = {schemaVersion:24,id:'d',name:'D',width:16,height:16,frameRate:{num:30000,den:1001},audioSampleRate:96000,tracks:[],captionTracks:[{id:'ct',name:'C',language:'en',role:'subtitles',hidden:false,stylePreset:'classic',items:[{id:'c',text:'End',range:{startFrame:0,durationFrames:30}}]}]}
+const doc: TimelineDoc = {schemaVersion:CURRENT_TIMELINE_SCHEMA_VERSION,id:'d',name:'D',width:16,height:16,frameRate:{num:30000,den:1001},audioSampleRate:96000,tracks:[],captionTracks:[{id:'ct',name:'C',language:'en',role:'subtitles',hidden:false,stylePreset:'classic',items:[{id:'c',text:'End',range:{startFrame:0,durationFrames:30}}]}]}
 // Only duration, rate and sample-rate fields are consumed by these pure contracts.
 describe('export range',()=>{
  it('keeps a single final frame and rejects inverted or overflowing ranges',()=>{

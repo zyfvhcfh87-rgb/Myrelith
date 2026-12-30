@@ -13,7 +13,7 @@ failures. Use the current source for live paths and version numbers.
 
 Myrelith is a local, browser-native video editor. Chromium is the supported
 target. Projects use `.myrelith` files, portable format **8** and timeline
-schema **24**. See [projectTypes.ts](../src/domain/projectFile/projectTypes.ts).
+schema **25**. See [projectTypes.ts](../src/domain/projectFile/projectTypes.ts).
 Keep legacy Webcut reads, preference fallbacks and existing IndexedDB names
 working. Recents, grants and recovery are origin-local. Moving to a new origin
 requires portable files and renewed media access.

@@ -190,6 +190,17 @@ describe('official OTIO fixtures', () => {
     expect(from && to && from.timelineRange.startFrame + from.timelineRange.durationFrames).toBe(to?.timelineRange.startFrame)
   })
 
+  test('reports the visual approximation when exporting a directional transition to OTIO', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const plan = planOtioImport(fixture('transition.otio'), SETTINGS_24, ids())
+    const doc = structuredClone(plan.sequences[0])
+    doc.tracks.find((track) => track.kind === 'video')!.transitions[0].type = 'wipe-right'
+    const exported = serializeOtioExport(sequenceProjectFromTimeline(doc), plan.descriptors)
+    expect(exported.preview.losses).toContainEqual(expect.objectContaining({
+      code: 'transition', detail: 'wipe-right exported as a dissolve',
+    }))
+  })
+
   test('records nested compositions, generators, and clip-to-gap dissolves as losses', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const nested = planOtioImport(fixture('nested_example.otio'), SETTINGS_24, ids())

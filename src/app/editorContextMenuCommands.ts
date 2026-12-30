@@ -1,3 +1,4 @@
+import { transitionName } from '../domain/transitionTypes'
 import { linkedPartners } from '../domain/linking'
 import { PROJECT_FILE_LIMITS } from '../domain/projectFile'
 import type {
@@ -529,6 +530,7 @@ export function resolveEditorContextMenu(
     }
     case 'transition': {
       const seam = transitionAtTarget(doc, target)
+      const name = transitionName(seam?.transition?.type)
       const missing = seam ? null : 'This transition seam is no longer available.'
       const locked = seam?.track.locked
         ? `Unlock track ${seam.track.name} first.`
@@ -541,18 +543,18 @@ export function resolveEditorContextMenu(
         items: [
           item(
             'transition.edit',
-            seam?.transition ? 'Edit crossfade…' : 'Add crossfade…',
+            seam?.transition ? `Edit ${name}…` : 'Add transition…',
             unavailable ?? (actions.openTransitionEditor
               ? null
-              : 'The crossfade editor is unavailable.'),
+              : 'The transition editor is unavailable.'),
             { restoreFocusAfterActivation: false },
           ),
           item(
             'transition.remove',
-            'Remove crossfade',
+            `Remove ${name}`,
             unavailable ?? (seam?.transition
               ? null
-              : 'There is no crossfade at this seam.'),
+              : 'There is no transition at this seam.'),
             { danger: true },
           ),
         ],
@@ -750,7 +752,7 @@ export function executeEditorContextMenuItem(
     case 'marker.delete': document.deleteTimelineMarker(target.kind === 'marker' ? target.markerId : ''); break
     case 'transition.edit': return actions.openTransitionEditor?.()
       ? { executed: true, reason: null }
-      : executionFailure('The crossfade editor is no longer available.')
+      : executionFailure('The transition editor is no longer available.')
     case 'transition.remove':
       if (target.kind !== 'transition' || !target.transitionId) return executionFailure(null)
       document.removeTransition(target.trackId, target.transitionId)

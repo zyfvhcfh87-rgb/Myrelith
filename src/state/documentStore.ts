@@ -432,20 +432,22 @@ export interface DocumentState {
     asset: MediaAsset | null,
     catalog?: SourceBoundsCatalog,
   ) => void
-  /** Add exact handle-aware duration/audio intent as one history entry. */
-  addCrossfadeWithSourceBounds: (
+  /** Add a handle-aware visual transition and audio intent as one history entry. */
+  addTransition: (
     fromClipId: ClipId,
     toClipId: ClipId,
     settings: CrossfadeSettings,
     catalog: SourceBoundsCatalog,
   ) => void
-  /** Atomically replace duration and audio intent in one history entry. */
-  setCrossfadeSettings: (
+  /** Atomically replace type, duration and audio intent in one history entry. */
+  updateTransition: (
     trackId: TrackId,
     transitionId: TransitionId,
     settings: CrossfadeSettings,
     catalog: SourceBoundsCatalog,
   ) => void
+  addCrossfadeWithSourceBounds: DocumentState['addTransition']
+  setCrossfadeSettings: DocumentState['updateTransition']
   /**
    * Remove one transition from its owning track. Stale endpoint definitions
    * remain removable; unknown/mismatched ids and locked tracks are no-ops.
@@ -765,6 +767,12 @@ export const useDocumentStore = create<DocumentState>()((set) => {
    */
   const edit = <A extends unknown[]>(operation: (doc: TimelineDoc, ...args: A) => TimelineDoc) =>
     (...args: A): void => set((state) => commit(state, operation(state.doc, ...args)))
+
+  const addTransition: DocumentState['addTransition'] = (from, to, settings, catalog) =>
+    set((state) => commit(state, addExactCrossfade(
+      state.doc, from, to, settings.durationFrames, catalog, settings.audio, settings.type,
+    )))
+  const updateTransition = edit(setCrossfadeSettingsWithSourceBounds)
 
   return {
     retainedCaptionOwners: {},
@@ -1222,27 +1230,10 @@ export const useDocumentStore = create<DocumentState>()((set) => {
         applySequenceEditToDocument(state.doc, plan, asset, catalog, titleElementIds(state.project)),
       )),
 
-    addCrossfadeWithSourceBounds: (
-      fromClipId,
-      toClipId,
-      settings,
-      catalog,
-    ) =>
-      set((state) =>
-        commit(
-          state,
-          addExactCrossfade(
-            state.doc,
-            fromClipId,
-            toClipId,
-            settings.durationFrames,
-            catalog,
-            settings.audio,
-          ),
-        ),
-      ),
-
-    setCrossfadeSettings: edit(setCrossfadeSettingsWithSourceBounds),
+    addTransition,
+    updateTransition,
+    addCrossfadeWithSourceBounds: addTransition,
+    setCrossfadeSettings: updateTransition,
     removeTransition: edit(removeTransition),
     linkClips: edit(linkClips),
     unlinkClip: edit(unlinkClip),

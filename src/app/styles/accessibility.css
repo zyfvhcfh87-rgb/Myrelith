@@ -17,6 +17,7 @@
 
 .track-rename-input,
 .transition-duration,
+.transition-type,
 .transition-audio-curve,
 .transition-editor-actions button {
   min-height: 24px;

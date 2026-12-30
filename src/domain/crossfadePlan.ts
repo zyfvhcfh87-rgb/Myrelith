@@ -1,3 +1,4 @@
+import { isTransitionType } from './transitionTypes'
 import { isProceduralTitleClip } from './textOverlay'
 /**
  * Canonical, browser-free crossfade planning.
@@ -62,6 +63,7 @@ export type CrossfadeInvalidReason =
   | 'transition-not-found'
   | 'ambiguous-transition-id'
   | 'not-video-track'
+  | 'invalid-transition-type'
   | 'invalid-duration'
   | 'endpoint-missing-or-ambiguous'
   | 'endpoints-not-ordered-adjacent'
@@ -162,6 +164,9 @@ export interface CrossfadeFrameGroup {
   kind: 'crossfade'
   trackId: TrackId
   transitionId: TransitionId
+  transitionType: Transition['type']
+  /** Interior sample on the same half-open window for every visual type. */
+  progress: number
   frame: number
   requests: readonly [CrossfadeFrameRequest, CrossfadeFrameRequest]
 }
@@ -236,9 +241,9 @@ function resolveSeam(
   transition: Transition,
 ): CrossfadeSeam | CrossfadeInvalidReason {
   if (track.kind !== 'video') return 'not-video-track'
+  if (!isTransitionType(transition.type)) return 'invalid-transition-type'
   if (
-    transition.type !== 'crossfade'
-    || !Number.isSafeInteger(transition.durationFrames)
+    !Number.isSafeInteger(transition.durationFrames)
     || transition.durationFrames < 1
   ) return 'invalid-duration'
 
@@ -322,9 +327,9 @@ function resolveIndexedSeam(
   clips: TrackClipIndex,
 ): CrossfadeSeam | CrossfadeInvalidReason {
   if (track.kind !== 'video') return 'not-video-track'
+  if (!isTransitionType(transition.type)) return 'invalid-transition-type'
   if (
-    transition.type !== 'crossfade'
-    || !Number.isSafeInteger(transition.durationFrames)
+    !Number.isSafeInteger(transition.durationFrames)
     || transition.durationFrames < 1
   ) return 'invalid-duration'
 
@@ -1152,6 +1157,7 @@ export function evaluateCrossfadeDraft(
   durationFrames: number,
   catalog: SourceBoundsCatalog,
   audio: Transition['audio'] = { enabled: true, curve: 'equal-power' },
+  type: Transition['type'] = 'crossfade',
 ): CrossfadePlanResolution {
   const trackIndex = doc.tracks.findIndex((track) => track.id === trackId)
   if (trackIndex < 0) return { status: 'invalid', reason: 'track-not-found' }
@@ -1168,7 +1174,7 @@ export function evaluateCrossfadeDraft(
   while (existingIds.has(id)) id = `__crossfade_draft_${++suffix}__`
   const transition: Transition = {
     id,
-    type: 'crossfade',
+    type,
     fromClipId,
     toClipId,
     durationFrames,
@@ -1190,6 +1196,7 @@ export function evaluateCrossfadeUpdate(
   durationFrames: number,
   catalog: SourceBoundsCatalog,
   audio: Transition['audio'],
+  type?: Transition['type'],
 ): CrossfadePlanResolution {
   const trackIndex = doc.tracks.findIndex((track) => track.id === trackId)
   if (trackIndex < 0) return { status: 'invalid', reason: 'track-not-found' }
@@ -1204,6 +1211,7 @@ export function evaluateCrossfadeUpdate(
   const transitions = track.transitions.slice()
   transitions[transitionIndex] = {
     ...transitions[transitionIndex],
+    type: type ?? transitions[transitionIndex].type,
     durationFrames,
     audio: { ...audio },
   }
@@ -1242,11 +1250,18 @@ export function crossfadeFrameGroupAt(
     opacity: clipOpacity(leg.clip),
     weight,
   })
+  const transitionType = plan.transition.type
+  const dip = transitionType === 'dip-to-black' || transitionType === 'dip-to-white'
+  // Invisible dip legs must not request frames, including the solid midpoint.
+  const fromWeight = dip ? Math.max(0, 1 - 2 * progress) : transitionType === 'crossfade' ? 1 - progress : 1
+  const toWeight = dip ? Math.max(0, 2 * progress - 1) : transitionType === 'crossfade' ? progress : 1
   return {
     kind: 'crossfade',
+    transitionType,
+    progress,
     trackId: plan.trackId,
     transitionId: plan.transition.id,
     frame,
-    requests: [request(plan.from, 1 - progress), request(plan.to, progress)],
+    requests: [request(plan.from, fromWeight), request(plan.to, toWeight)],
   }
 }

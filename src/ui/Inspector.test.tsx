@@ -1359,6 +1359,23 @@ describe('manual A/V link controls (Issue 12 Slice 6)', () => {
     uuid.mockRestore()
   })
 
+  test('discovers the noise reduction controls, supports bounded edits, reset and the dialogue preset', () => {
+    transport().setSelectedClip('clipD')
+    render(<Inspector />)
+    const master = within(screen.getByRole('heading', { name: 'Master audio effects' }).closest('section')!)
+    fireEvent.click(master.getByRole('button', { name: 'Add noise reduction' }))
+    const effect = () => doc().doc.masterAudio!.audioEffects![0]
+    const amount = master.getByRole('spinbutton', { name: 'Amount (%)' })
+    expect(amount).toHaveValue(50)
+    fireEvent.change(amount, { target: { value: '81' } })
+    fireEvent.keyDown(amount, { key: 'Enter' })
+    expect(effect().params.amount).toBe(81)
+    fireEvent.click(master.getByRole('button', { name: 'Reset Noise reduction' }))
+    expect(effect().params.amount).toBe(50)
+    fireEvent.click(master.getByRole('button', { name: 'Clean dialogue / room noise preset' }))
+    expect(effect()).toMatchObject({ type: 'noise-reduction', params: { amount: 65, smoothingMs: 90 } })
+  })
+
   test('applies a Voice preset and shows derived loudness controls', async () => {
     const user = userEvent.setup()
     const uuid = vi.spyOn(crypto, 'randomUUID')

@@ -722,7 +722,7 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   coordinates. The render worker may resize and reuse only preview surfaces;
   export always requests an explicit full-resolution profile.
 
-## Crossfade planning, composition, and audio
+## Transition planning, composition, and audio
 
 - `domain/crossfadePlan.ts` is the pure authority for one authored seam: exact
   centered integer-frame geometry, genuine per-stream handle capacity, visual
@@ -743,7 +743,11 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   renders each complete transformed/effected/opacity-adjusted leg
   to a reusable transparent surface, combines premultiplied weighted pixels in
   declared Canvas2D sRGB, then composites the isolated group over lower tracks
-  exactly once. Scratch surfaces, cached text layouts, and borrowed frames
+  exactly once. Schema 25 keeps the same group for every visual transition.
+  Dips weight one clip against a solid fill, skipping zero-weight requests.
+  Wipes and slides crop the finished legs at one physical pixel boundary,
+  with slides moving the source edges. All types share linked audio curves.
+  Scratch surfaces, cached text layouts, and borrowed frames
   retain explicit bounded owners.
 - `pipeline/render.ts` evaluates each active adjustment in the same shared
   compositor used by preview and export. It borrows the existing transition-leg
@@ -848,7 +852,7 @@ references: `FrameRate`, `RationalTime`, `TimeRange`, `MediaAsset`,
   absolute linear or equal-power envelope. Track gain/pan multiply after
   those envelopes; the master bus multiplies after the sum. Clip, track, and
   master audio-effect stacks are ordered descriptors on those same buses.
-  Ready EQ, compressor, limiter, and bounded noise-gate stages share one JS stereo block
+  Ready EQ, compressor, limiter, noise gate and three-band noise reduction share one JS stereo block
   processor for live playback and export; unknown, invalid, and disabled
   entries stay preserved and bypassed. Web Audio
   schedules that plan against the shared audio anchor; export evaluates it

@@ -161,6 +161,27 @@ function problems(page: Page) {
   return errors
 }
 
+test('seam editing paints a dip midpoint in Program and exposes registry-backed noise reduction', async ({ page }) => {
+  const errors = problems(page)
+  await seedProject(page)
+  await select(page, ['First'], 120)
+  const before = await snapshot(page)
+  await page.getByTestId('transition-add-First-Second').click()
+  await page.getByRole('combobox', { name: 'Transition type' }).selectOption('dip-to-white')
+  await page.getByTestId('transition-submit-First-Second').click()
+  await expect.poll(() => pixel(page)).toEqual([255, 255, 255, 255])
+  expect((await snapshot(page)).history).toBe(before.history + 1)
+  await page.getByRole('button', { name: 'Edit dip to white First to Second' }).click()
+  await page.getByRole('combobox', { name: 'Transition type' }).selectOption('wipe-left')
+  await page.getByTestId('transition-submit-First-Second').click()
+  await expect.poll(() => pixel(page)).toEqual([64, 128, 192, 255])
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const master = page.getByRole('region', { name: 'Master audio effects' })
+  await master.getByRole('button', { name: 'Add noise reduction' }).click()
+  await expect(master.getByRole('spinbutton', { name: 'Amount (%)' })).toHaveValue('50')
+  expect(errors).toEqual([])
+})
+
 test('copy/paste preserves animated appearance, fresh ids, unknown intent and one-step undo/redo', async ({ page }, info) => {
   const errors = problems(page)
   await seedProject(page)

@@ -50,6 +50,21 @@ async function snapshot(page: Page) {
       wire: files.serializeProjectFile(files.createProjectFileSnapshot(state.project, [], [])) }
   })
 }
+test('Upgrade & animate opens the new text lane ready for its first key', async ({ page }) => {
+  await enter(page, false)
+  const before = await snapshot(page)
+  await page.getByRole('button', { name: 'Upgrade & animate', exact: true }).click()
+  const controls = page.getByRole('complementary', { name: 'Animation key controls' })
+  await expect(controls).toContainText('Opacity')
+  const upgraded = await snapshot(page)
+  expect(upgraded.past).toBe(before.past + 1)
+  await controls.getByRole('button', { name: 'Set key at playhead' }).click()
+  const keyed = await snapshot(page)
+  expect(keyed.clip.animation.titleTracks).toMatchObject([{
+    elementId: upgraded.clip.title.elements[0].id, property: 'opacity', keyframes: [{ frame: 0 }],
+  }])
+})
+
 test('compact upgrade, elements, static editing and real project undo/redo', async ({ page }, info) => {
   await enter(page, false)
   const before = await snapshot(page)
