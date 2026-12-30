@@ -3,9 +3,20 @@ import {
   LOCAL_ACCESS_EXPLANATION,
   localAccessChoiceDescription,
   localAccessChoiceLabel,
+  portableAccessGuidance,
 } from './localAccessCopy'
 
 describe('local access copy', () => {
+  test('shows only the guidance needed for each missing picker', () => {
+    expect(portableAccessGuidance({ saveFilePicker: true, openFilePicker: true })).toBe('')
+    const saveOnly = portableAccessGuidance({ saveFilePicker: true, openFilePicker: false })
+    expect(saveOnly).toContain('Relink')
+    expect(saveOnly).not.toContain('Save downloads')
+    const openOnly = portableAccessGuidance({ saveFilePicker: false, openFilePicker: true })
+    expect(openOnly).toContain('Save downloads a portable .myrelith file')
+    expect(openOnly).not.toContain('Relink')
+  })
+
   test('uses the same remember and once nouns for every local-file action', () => {
     expect(localAccessChoiceLabel('Open', 'remember')).toBe('Open & remember')
     expect(localAccessChoiceLabel('Import', 'once')).toBe('Import once')

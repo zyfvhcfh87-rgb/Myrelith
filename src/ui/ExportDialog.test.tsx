@@ -440,6 +440,12 @@ describe('Export dialog configuration', () => {
       selectionId: 'custom',
       profile: fileProfile,
     })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Audio only' }))
+    expect(await screen.findByText(/choose Browser download in Advanced settings/))
+      .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Profile unavailable' })).toBeDisabled()
+    expect(screen.getByText('Add render job')).toBeDisabled()
   })
 
   test('defaults to Compatibility, shows Auto resolution, isolates shortcuts, and restores focus', async () => {

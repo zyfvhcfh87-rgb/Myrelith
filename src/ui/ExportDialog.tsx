@@ -181,7 +181,7 @@ function deliverySettings(
     return parseExportSettings({
       ...DEFAULT_IMAGE_SEQUENCE_PROFILE,
       fileNamePrefix: drafts.pngPrefix,
-      overwriteExisting: drafts.pngOverwrite,
+      overwriteExisting: drafts.pngDestination === 'directory' && drafts.pngOverwrite,
       destination: drafts.pngDestination,
       chapters: { mode: drafts.chapterMode },
     })
@@ -604,14 +604,16 @@ export default function ExportDialog({ onClose }: ExportDialogProps) {
     ? activeProfile
     : builtDelivery
 
+  const destinationReason = builtDelivery.destination === 'directory'
+    ? directoryPickerAvailability.reason
+    : builtDelivery.destination === 'file' ? filePickerAvailability.reason : null
+
   if (deliveryKind !== 'video') {
-    if (
-      pngDestination === 'directory'
-      && deliveryKind === 'image-sequence'
-      && !directoryPickerAvailability.available
-    ) {
+    if (destinationReason) {
       selectedSupported = false
-      selectedReason = directoryPickerAvailability.reason
+      selectedReason = builtDelivery.destination === 'file'
+        ? `${destinationReason} Select MP4 / WebM video and choose Browser download in Advanced settings.`
+        : `${destinationReason} Choose Browser download ZIP instead.`
     } else if (deliveryKind === 'alpha-video' && alphaVp9Supported !== true && alphaAv1Supported !== true) {
       selectedSupported = false
       selectedReason = alphaReason ?? 'Alpha video is unavailable on this browser.'
@@ -1272,7 +1274,7 @@ export default function ExportDialog({ onClose }: ExportDialogProps) {
           />
 
           <RenderQueuePanel
-            profile={exportSettings}
+            profile={destinationReason ? null : exportSettings}
             onProfile={applyExportSettings}
             disabled={phase !== 'configure' || (deliveryKind === 'video' && !advancedDraftsValid)}
             chapters={{ mode: chapterMode }}

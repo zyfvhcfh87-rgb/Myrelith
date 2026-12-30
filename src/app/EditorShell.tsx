@@ -22,6 +22,8 @@ import Toolbar from '../ui/Toolbar'
 import MultiTabConflictNotice from '../ui/MultiTabConflictNotice'
 import ToolButtons from '../ui/ToolButtons'
 import MediaPool from '../ui/MediaPool'
+import { portableAccessGuidance } from '../ui/localAccessCopy'
+import { browserCapabilitySummary } from './browserCapabilitySummary'
 import Preview from '../ui/Preview'
 import SourceMonitor from '../ui/SourceMonitor'
 import Inspector from '../ui/Inspector'
@@ -77,6 +79,7 @@ export interface EditorShellProps {
 }
 
 export default function EditorShell({ closing }: EditorShellProps) {
+  const [accessGuidance] = useState(() => portableAccessGuidance(browserCapabilitySummary(globalThis)))
   const shellRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ width: 1440, height: 900 })
   const [workspaceAnnouncement, setWorkspaceAnnouncement] = useState('')
@@ -260,6 +263,7 @@ export default function EditorShell({ closing }: EditorShellProps) {
         aria-hidden={fitted.mediaWidth === 0 || undefined}
         inert={closing || fitted.mediaWidth === 0}
       >
+        {accessGuidance && <p className="portable-access-guidance">{accessGuidance}</p>}
         <MediaPool />
       </aside>
       <WorkspaceResizeHandle

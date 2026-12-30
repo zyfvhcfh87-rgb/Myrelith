@@ -1,5 +1,14 @@
 /* Media pool */
 
+.portable-access-guidance {
+  margin: 0;
+  padding: 8px 12px;
+  color: #b6cce3;
+  background: #14283b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .media-pool {
   min-height: 100%;
   display: flex;

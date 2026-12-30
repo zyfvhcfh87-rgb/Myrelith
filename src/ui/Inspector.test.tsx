@@ -505,6 +505,32 @@ describe('Inspector', () => {
     expect(clipA().lensCorrection ?? null).toBeNull()
   })
 
+  test('explains unavailable worker lens correction and leaves the off switch usable', () => {
+    transport().setSelectedClip('clipA')
+    render(<Inspector />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Crop' }))
+    const toggle = screen.getByTestId('inspector-lens-enabled')
+    fireEvent.click(toggle)
+    act(() => usePreviewStatusStore.setState({
+      rendererCapabilities: {
+        canvasFilter: true,
+        canvasPixelAccess: true,
+        lensRemap: {
+          status: 'unavailable',
+          backendVersion: 'webgl2-rgba8-manual-bilinear-v1',
+          maximumTextureSize: null,
+          reason: 'WebGL2 is unavailable.',
+        },
+      },
+    }))
+    const guidance = screen.getByTestId('inspector-lens-capability')
+    expect(guidance).toHaveAttribute('role', 'status')
+    expect(guidance).toHaveTextContent(/Manual lens correction is unavailable.*editing.*CPU.*WebGL2/)
+    expect(clipA().lensCorrection).toMatchObject({ version: 1 })
+    fireEvent.click(toggle)
+    expect(clipA().lensCorrection ?? null).toBeNull()
+  })
+
   test('preserves future lens intent and exposes no editable fallback', () => {
     const fixture = makeDoc()
     fixture.tracks[0].clips[0].lensCorrection = {

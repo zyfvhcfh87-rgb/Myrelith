@@ -10,6 +10,7 @@ import {
 import type { Clip } from '../../domain/schema'
 import { useDocumentStore } from '../../state/documentStore'
 import { usePreviewStatusStore } from '../../state/previewStatusStore'
+import { LENS_UNAVAILABLE_GUIDANCE } from '../localAccessCopy'
 import { InspectorSection, NumberField, ToggleField } from './InspectorFields'
 
 export default function ManualLensCorrectionSection({
@@ -85,12 +86,12 @@ export default function ManualLensCorrectionSection({
 
   const capability = renderer?.lensRemap
   const capabilityDetail = !enabled
-    ? 'Enable the manual model to probe the Program Monitor WebGL2 path.'
+    ? 'Turn on manual correction to check whether preview supports it.'
     : capability === undefined
-      ? 'Program Monitor lens-remap capability is being detected.'
+      ? 'Checking whether preview supports manual lens correction…'
       : capability.status === 'available'
         ? `${capability.backendVersion} is available (maximum texture ${capability.maximumTextureSize}px).`
-        : `Program Monitor unavailable: ${capability.reason}`
+        : `${LENS_UNAVAILABLE_GUIDANCE} ${capability.reason}`
 
   return (
     <InspectorSection
@@ -135,7 +136,7 @@ export default function ManualLensCorrectionSection({
               ? `Corrected edges are fully covered at ${model.outputScale.toFixed(2)}× output scale.`
               : `Transparent corrected edges extend up to ${((coverage?.maximumOverscan ?? 0) * 100).toFixed(2)}% beyond the source. Increase output scale explicitly to hide them.`}
           </span>
-          <span className="inspector-note" data-testid="inspector-lens-capability">
+          <span className="inspector-note" role="status" data-testid="inspector-lens-capability">
             {capabilityDetail}
           </span>
           <span
