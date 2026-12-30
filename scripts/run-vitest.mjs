@@ -12,11 +12,11 @@ const issue207ContractTest = fileURLToPath(
   new URL('./issue207/contract.test.mjs', import.meta.url),
 )
 
-function run(command, args) {
+function run(command, args, env = process.env) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd: repositoryRoot,
-      env: process.env,
+      env,
       stdio: ['inherit', 'pipe', 'pipe'],
     })
     let stderr = ''
@@ -36,9 +36,16 @@ function run(command, args) {
 }
 
 async function main() {
+  // Vitest starts its own Node workers. They need jsdom's localStorage too,
+  // so pass the flag through their environment, not just the CLI's argv.
+  const flag = '--no-experimental-webstorage'
+  const env = process.allowedNodeEnvironmentFlags.has(flag)
+    ? { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, flag].filter(Boolean).join(' ') }
+    : process.env
   const vitest = await run(
     process.execPath,
     [vitestPath, 'run', ...process.argv.slice(2)],
+    env,
   )
   if (vitest.startError) throw vitest.startError
   if (vitest.signal) {

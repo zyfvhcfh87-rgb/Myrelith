@@ -62,7 +62,7 @@ async function expectCreateReachable(page: Page, frame: Locator): Promise<void> 
     })
     await frame.hover()
     await page.mouse.wheel(0, 2400)
-    expect(await frame.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    await expect.poll(() => frame.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   }
 
   await frame.evaluate((element) => {

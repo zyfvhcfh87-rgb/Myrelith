@@ -194,6 +194,15 @@ async function showOsInsertionMarker(page: Page, trackId: string): Promise<void>
 }
 
 test.beforeAll(() => {
+  const encoders = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' })
+  if (encoders.error) {
+    test.skip('code' in encoders.error && encoders.error.code === 'ENOENT',
+      'File-drop fixtures require system ffmpeg on PATH')
+    throw encoders.error
+  }
+  if (encoders.status !== 0) throw new Error(encoders.stderr)
+  test.skip(!/\blibx264\b/.test(encoders.stdout) || !/\baac\b/.test(encoders.stdout),
+    'File-drop fixtures require ffmpeg with libx264 and AAC encoders')
   generateSourceBoundFixtures()
 })
 

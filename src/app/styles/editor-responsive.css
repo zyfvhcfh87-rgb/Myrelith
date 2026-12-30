@@ -67,6 +67,21 @@
 }
 
 @media (max-width: 1080px) {
+  /* At compact widths the tools need more space than the zoom controls.
+     Center playback in the gap between them instead of over the tools. */
+  .area-transport {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    padding-inline: 4px;
+  }
+
+  .area-transport .transport-tools,
+  .area-transport .timeline-zoom-controls {
+    position: static;
+    transform: none;
+  }
+
   .media-list {
     padding: 7px;
   }

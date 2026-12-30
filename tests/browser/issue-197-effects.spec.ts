@@ -612,14 +612,14 @@ test('video bus controls apply once, reject clip-only effects, reuse presets and
   const width = await bus.evaluate((element) => ({ content: element.scrollWidth, visible: element.clientWidth }))
   expect(width.content).toBeLessThanOrEqual(width.visible + 1)
   await page.screenshot({ path: '/private/tmp/issue197-video-buses-720.png' })
-  const portable = await page.evaluate(async () => {
+  const { portable, currentSchema } = await page.evaluate(async () => {
     const d = '/src/state/documentStore.ts', m = '/src/state/mediaStore.ts', f = '/src/domain/projectFile.ts'
-    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile } = await import(f)
+    const { createProjectFileSnapshot, serializeProjectFile, parseProjectFile, CURRENT_TIMELINE_SCHEMA_VERSION } = await import(f)
     const media = (await import(m)).useMediaStore.getState()
     const parsed = parseProjectFile(serializeProjectFile(createProjectFileSnapshot((await import(d)).useDocumentStore.getState().project, media.descriptors.values(), media.collections)))
-    return parsed.sequences[0]
+    return { portable: parsed.sequences[0], currentSchema: CURRENT_TIMELINE_SCHEMA_VERSION }
   })
-  expect(portable.schemaVersion).toBe(21)
+  expect(portable.schemaVersion).toBe(currentSchema)
   expect(portable.masterVideoEffects).toEqual(sequence.masterVideoEffects)
   expect(portable.tracks[0].videoEffects).toEqual(sequence.tracks[0].videoEffects)
   await page.waitForTimeout(800)
