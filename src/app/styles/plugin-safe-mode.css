@@ -3,11 +3,11 @@
 .plugin-safe-mode-card {
   min-width: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 10px 14px;
-  color: #e8edf5;
-  background: #121c28;
-  border: 1px solid #35475d;
+  color: var(--text-dialog);
+  background: var(--safe-mode-bg);
+  border: 1px solid var(--safe-mode-border);
   border-radius: 9px;
 }
 
@@ -20,7 +20,7 @@
   display: grid;
   grid-template-columns: minmax(280px, 0.85fr) minmax(460px, 1.15fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--space-lg);
 }
 
 .plugin-safe-mode-copy {
@@ -32,7 +32,7 @@
 
 .plugin-safe-mode-copy h2 {
   flex: none;
-  color: #f0f4f9;
+  color: var(--text-button-hover);
   font-size: 14px;
   font-weight: 680;
   line-height: 1.2;
@@ -41,7 +41,7 @@
 .plugin-safe-mode-copy p,
 .plugin-safe-mode-action p,
 .plugin-safe-mode-callout p {
-  color: #9aa8ba;
+  color: var(--safe-mode-description);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -57,7 +57,7 @@
 .plugin-safe-mode-action-item {
   flex: none;
   display: grid;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 
 .plugin-safe-mode-action > p {
@@ -68,21 +68,21 @@
   min-height: 32px;
   justify-self: start;
   padding: 5px 11px;
-  color: #f7f9fd;
-  background: #315b96;
-  border: 1px solid #5685c2;
+  color: var(--text-button-primary);
+  background: var(--accent-primary);
+  border: 1px solid var(--plugin-primary-border);
   border-radius: 7px;
   font: inherit;
   cursor: pointer;
 }
 
 .plugin-safe-mode-action button:hover:not(:disabled) {
-  background: #3a68a7;
-  border-color: #78a9e8;
+  background: var(--accent-primary-hover);
+  border-color: var(--accent-soft);
 }
 
 .plugin-safe-mode-action button:focus-visible {
-  outline: 2px solid #83adff;
+  outline: 2px solid var(--border-focus-bright);
   outline-offset: 2px;
 }
 
@@ -103,7 +103,7 @@
 
 .plugin-safe-mode-callout strong {
   flex: none;
-  color: #f1d0a2;
+  color: var(--status-warning-bright);
   font-size: 11px;
 }
 
@@ -114,12 +114,12 @@
 }
 
 .plugin-safe-mode-status {
-  color: #aeb9c7;
+  color: var(--text-hint);
 }
 
 .plugin-safe-mode-error {
   padding: 7px 9px;
-  color: #ffc0c5;
+  color: var(--status-error-bright);
   background: rgb(151 57 66 / 15%);
   border: 1px solid rgb(216 91 102 / 38%);
   border-radius: 7px;
@@ -129,7 +129,7 @@
 @media (max-width: 1100px) {
   .plugin-safe-mode-main {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--space-sm);
   }
 
   .plugin-safe-mode-action {
@@ -144,7 +144,7 @@
 @media (max-width: 420px) {
   .plugin-safe-mode-card {
     padding: 10px;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
   }
 
   .plugin-safe-mode-copy,
@@ -155,7 +155,7 @@
   }
 
   .plugin-safe-mode-copy {
-    gap: 4px;
+    gap: var(--space-xs);
   }
 
   .plugin-safe-mode-action button {

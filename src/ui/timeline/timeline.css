@@ -1,3 +1,4 @@
+/* Marker swatches, clip fills, speed and keyframe colors encode timeline data. */
 /* ui/timeline/timeline.css — timeline visuals (headers, ruler, playhead,
    lanes). Layout: [ sticky header gutter | lanes column ]; header row i and
    lane row i share height+border so the columns stay aligned (global
@@ -21,14 +22,14 @@
   position: sticky;
   left: 0;
   z-index: 20;
-  flex: 0 0 200px;
-  width: 200px;
+  flex: 0 0 178px;
+  width: 178px;
   min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: #1c1c1c;
-  border-right: 1px solid #303030;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border-divider);
   user-select: none;
 }
 
@@ -36,27 +37,25 @@
 .timeline-headers-corner {
   height: 28px;
   flex: 0 0 28px;
-  border-bottom: 1px solid #2a2a2a;
-  background: #191919;
+  border-bottom: 1px solid var(--ruler-divider);
+  background: var(--bg-input);
 }
 
 /* Same height as .timeline-track. */
 .track-header {
-  height: 56px;
-  flex: 0 0 56px;
-  border-bottom: 1px solid #232323;
+  height: 44px;
+  flex: 0 0 44px;
+  border-bottom: 1px solid var(--track-divider);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-}
-
-.track-header-audio {
-  background: #1a201c;
+  gap: 6px;
+  padding: 0 7px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .track-badge {
-  min-width: 26px;
+  min-width: 24px;
   max-width: 64px; /* renamed tracks ellipsize; full name in the tooltip */
   overflow: hidden;
   text-overflow: ellipsis;
@@ -66,34 +65,41 @@
   font-size: 11px;
   font-weight: 600;
   border-radius: 3px;
-  color: #cfe2f5;
-  background: #2d4a6d;
-  border: 1px solid #3d6491;
+  color: var(--video-badge-text);
+  background: var(--video-badge-bg);
+  border: 1px solid var(--video-badge-border);
 }
 
 .track-badge-audio {
-  color: #cfeedd;
-  background: #2d5d40;
-  border-color: #3d7f56;
+  color: var(--audio-badge-text);
+  background: var(--audio-badge-bg);
+  border-color: var(--audio-badge-border);
 }
 
 .track-header-info {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
+  overflow: hidden;
+}
+
+.track-header-kind,
+.track-header-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .track-header-kind {
-  font-size: 11px;
-  color: #ccc;
+  font-size: 10px;
+  color: var(--track-kind);
   white-space: nowrap;
 }
 
 .track-header-count {
-  font-size: 10px;
-  color: #777;
+  font-size: 8px;
+  color: var(--text-metadata);
   white-space: nowrap;
 }
 
@@ -114,9 +120,9 @@
   height: 22px;
   padding: 0 5px;
   font-size: 11px;
-  color: #ddd;
-  background: #1d1d21;
-  border: 1px solid #6b93c4;
+  color: var(--text-tool-bright);
+  background: var(--track-rename-bg);
+  border: 1px solid var(--border-control-active);
   border-radius: 3px;
 }
 
@@ -125,9 +131,9 @@
 }
 
 .track-delete:hover:not(:disabled) {
-  background: #4a2626;
-  border-color: #8a4444;
-  color: #f0b6b6;
+  background: var(--track-delete-hover-bg);
+  border-color: var(--track-delete-hover-border);
+  color: var(--track-delete-hover-text);
 }
 
 .track-delete:disabled {
@@ -145,26 +151,24 @@
   place-items: center;
   font-size: 10px;
   line-height: 1;
-  color: #999;
-  background: #232323;
-  border: 1px solid #333;
+  color: var(--track-toggle-text);
+  background: var(--bg-control);
+  border: 1px solid var(--track-toggle-border);
   border-radius: 3px;
   cursor: pointer;
-  /* Emoji glyphs (👁/🔒) render in full color on Windows — mute them into
-     the panel's grey until the toggle is engaged. */
-  filter: grayscale(1);
-}
-
-.track-toggle:hover {
-  background: #2d2d2d;
-  color: #ddd;
+  filter: none;
 }
 
 .track-toggle.active {
-  background: #3d5a80;
-  border-color: #6b93c4;
-  color: #fff;
+  background: var(--bg-control-active);
+  border-color: var(--border-control-active);
+  color: var(--text-on-accent);
   filter: none;
+}
+
+.track-toggle:hover {
+  color: var(--track-toggle-hover);
+  background: var(--bg-control-hover);
 }
 
 .track-add-row {
@@ -177,18 +181,18 @@
   flex: 1;
   height: 24px;
   font-size: 11px;
-  color: #bbb;
-  background: #232323;
-  border: 1px dashed #444;
-  border-radius: 4px;
+  color: var(--text-tool);
+  background: var(--track-add-bg);
+  border: 1px dashed var(--track-add-border);
+  border-radius: var(--radius-xs);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .track-add-button:hover {
-  background: #2d2d2d;
-  border-color: #666;
-  color: #ddd;
+  background: var(--bg-tool-hover-neutral);
+  border-color: var(--border-tool-hover);
+  color: var(--text-tool-bright);
 }
 
 /* ---------------- Lanes column ---------------- */
@@ -204,8 +208,8 @@
   position: relative;
   height: 28px;
   flex: 0 0 28px;
-  border-bottom: 1px solid #2a2a2a;
-  background: #191919;
+  border-bottom: 1px solid var(--ruler-divider);
+  background: var(--bg-input);
   cursor: ew-resize;
   touch-action: none; /* pointer capture owns horizontal gestures */
   user-select: none;
@@ -222,7 +226,7 @@
 }
 
 .timeline-ruler-seek:focus-visible {
-  outline: 2px solid #76a8ea;
+  outline: 2px solid var(--border-focus);
   outline-offset: -2px;
 }
 
@@ -231,7 +235,7 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: #3a3a3a;
+  background: var(--ruler-tick);
   pointer-events: none;
 }
 
@@ -239,9 +243,9 @@
   position: absolute;
   left: 4px;
   top: 6px;
-  font-size: 10px;
+  font-size: 9px;
   font-family: ui-monospace, Consolas, monospace;
-  color: #888;
+  color: var(--ruler-label);
   white-space: nowrap;
 }
 
@@ -301,7 +305,7 @@
 }
 
 .timeline-marker {
-  --marker-color: #f4ca64;
+  --marker-color: var(--marker-accent);
   position: absolute;
   top: 0;
   left: -7px;
@@ -310,7 +314,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: #08111d;
+  color: var(--marker-text);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -346,15 +350,15 @@
 }
 
 .timeline-marker.selected > span {
-  filter: drop-shadow(0 0 3px #fff) drop-shadow(0 1px 2px #000);
+  filter: drop-shadow(0 0 3px var(--overlay-highlight)) drop-shadow(0 1px 2px var(--overlay-shadow));
 }
 
 .timeline-marker:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--overlay-highlight);
   outline-offset: 2px;
 }
 
-.timeline-marker-yellow { --marker-color: #f4ca64; }
+.timeline-marker-yellow { --marker-color: var(--marker-accent); }
 .timeline-marker-orange { --marker-color: #f39a56; }
 .timeline-marker-red { --marker-color: #ef6b70; }
 .timeline-marker-pink { --marker-color: #e882bc; }
@@ -370,10 +374,10 @@
   width: 18px;
   height: 20px;
   padding: 0;
-  border: 1px solid #f4ca64;
-  border-radius: 4px;
-  color: #fff4c5;
-  background: #5b491f;
+  border: 1px solid var(--marker-accent);
+  border-radius: var(--radius-xs);
+  color: var(--guide-label);
+  background: var(--marker-offscreen-bg);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -386,12 +390,12 @@
   width: 284px;
   padding: 10px;
   display: grid;
-  gap: 8px;
-  border: 1px solid #4e6b8e;
-  border-radius: 8px;
-  color: #dce8f6;
-  background: #122033;
-  box-shadow: 0 12px 28px rgb(0 0 0 / 48%);
+  gap: var(--space-sm);
+  border: 1px solid var(--marker-editor-border);
+  border-radius: var(--radius-md);
+  color: var(--marker-editor-text);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
   cursor: default;
   pointer-events: auto;
   user-select: text;
@@ -407,7 +411,7 @@
 
 .timeline-marker-editor-heading {
   justify-content: space-between;
-  color: #f4ca64;
+  color: var(--marker-accent);
 }
 
 .timeline-marker-editor label {
@@ -416,7 +420,7 @@
   display: grid;
   gap: 3px;
   font-size: 10px;
-  color: #9fb0c5;
+  color: var(--marker-label);
 }
 
 .timeline-marker-editor input,
@@ -424,10 +428,10 @@
 .timeline-marker-editor textarea {
   width: 100%;
   padding: 5px 6px;
-  border: 1px solid #40546e;
-  border-radius: 4px;
-  color: #eef5fc;
-  background: #0d1826;
+  border: 1px solid var(--marker-control-border);
+  border-radius: var(--radius-xs);
+  color: var(--text-input-bright);
+  background: var(--marker-input-bg);
   font: inherit;
 }
 
@@ -437,27 +441,27 @@
 
 .timeline-marker-editor-actions button {
   padding: 4px 7px;
-  border: 1px solid #40546e;
-  border-radius: 4px;
-  color: #dce8f6;
-  background: #1b3049;
+  border: 1px solid var(--marker-control-border);
+  border-radius: var(--radius-xs);
+  color: var(--marker-editor-text);
+  background: var(--marker-button-bg);
   cursor: pointer;
 }
 
 .timeline-marker-editor-actions button[type='submit'] {
-  border-color: #628b5d;
-  background: #285337;
+  border-color: var(--marker-submit-border);
+  background: var(--marker-submit-bg);
 }
 
 .timeline-marker-editor-actions button.danger {
-  border-color: #805050;
-  background: #4f292d;
+  border-color: var(--marker-delete-border);
+  background: var(--marker-delete-bg);
 }
 
 .timeline-marker-editor-error {
   margin: 0;
   font-size: 10px;
-  color: #ff9c9c;
+  color: var(--marker-error);
 }
 
 @media (forced-colors: active) {
@@ -477,7 +481,7 @@
   z-index: 8;
   left: 0;
   top: 0;
-  border: 1px solid #6fb7ff;
+  border: 1px solid var(--selection-marquee);
   background: rgb(55 134 213 / 22%);
   box-shadow: inset 0 0 0 1px rgb(207 229 255 / 18%);
   pointer-events: none;
@@ -485,19 +489,24 @@
 
 .timeline-track {
   position: relative;
-  height: 56px;
-  border-bottom: 1px solid #232323;
-  background: #171717;
+  height: 44px;
+  border-bottom: 1px solid var(--track-divider);
+  flex-basis: 44px;
 }
 
+.track-header-audio,
 .track-audio {
-  background: #151a17;
+  background: var(--track-audio-bg);
+}
+
+.timeline-track {
+  background: var(--track-bg);
 }
 
 /* Lane highlighted while a compatible MediaPool asset hovers over it. */
 .timeline-track.drop-target {
   background: #1d2733;
-  box-shadow: inset 0 0 0 1px #3d6491;
+  box-shadow: inset 0 0 0 1px var(--border-drop);
 }
 
 .track-audio.drop-target {
@@ -508,11 +517,11 @@
 /* Same-kind lane under an in-flight clip move. The clip itself remains in
    its source lane until pointerup, but ghosts vertically over this target. */
 .timeline-track.clip-drop-target {
-  box-shadow: inset 0 0 0 1px #6f9fd0;
+  box-shadow: inset 0 0 0 1px var(--video-drop-outline);
 }
 
 .track-audio.clip-drop-target {
-  box-shadow: inset 0 0 0 1px #63a979;
+  box-shadow: inset 0 0 0 1px var(--audio-drop-outline);
 }
 
 .media-placement-ghost {
@@ -522,15 +531,15 @@
   left: 0;
   z-index: 7;
   pointer-events: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: rgba(61, 100, 145, 0.35);
-  border: 1px solid #6f9fd0;
+  border: 1px solid var(--video-drop-outline);
   box-sizing: border-box;
 }
 
 .track-audio .media-placement-ghost {
   background: rgba(61, 127, 86, 0.35);
-  border-color: #63a979;
+  border-color: var(--audio-drop-outline);
 }
 
 .media-placement-ghost.marker {
@@ -564,16 +573,6 @@
   opacity: 0.35;
 }
 
-.timeline-track.track-locked {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent,
-    transparent 9px,
-    rgba(255, 255, 255, 0.03) 9px,
-    rgba(255, 255, 255, 0.03) 11px
-  );
-}
-
 .timeline-track.track-locked .clip-view {
   cursor: not-allowed;
   filter: saturate(0.4);
@@ -581,15 +580,11 @@
 
 .clip-view {
   position: absolute;
-  top: 6px;
-  bottom: 6px;
   left: 0;
-  background: linear-gradient(180deg, #2d4a6d, #253c58);
-  border: 1px solid #3d6491;
-  border-radius: 4px;
-  padding: 4px 8px;
+  background: #314e72;
+  border: 1px solid #4e75a1;
   font-size: 11px;
-  color: #cfe2f5;
+  color: #e1ebf7;
   overflow: hidden;
   white-space: nowrap;
   cursor: grab;
@@ -610,7 +605,7 @@
   padding: 4px 8px;
   overflow: hidden;
   border: 1px solid #a184e8;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: #f1eaff;
   background: linear-gradient(180deg, #58437f, #3f315f);
   font: inherit;
@@ -629,7 +624,7 @@
 
 .sequence-instance-view.selected,
 .sequence-instance-view:focus-visible {
-  outline: 2px solid #f2dc79;
+  outline: 2px solid var(--instance-selection);
   outline-offset: 1px;
 }
 
@@ -657,7 +652,7 @@
   padding: 4px 8px;
   overflow: hidden;
   border: 1px solid #45d4c7;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: #e5fffc;
   background: linear-gradient(180deg, #176f75, #12525c);
   font: inherit;
@@ -676,7 +671,7 @@
 
 .multicam-instance-view.selected,
 .multicam-instance-view:focus-visible {
-  outline: 2px solid #f2dc79;
+  outline: 2px solid var(--instance-selection);
   outline-offset: 1px;
 }
 
@@ -700,12 +695,12 @@
   align-items: center;
   min-width: 1px;
   overflow: hidden;
-  color: #eef7ff;
+  color: var(--text-selected);
   background:
     linear-gradient(135deg, rgb(255 255 255 / 8%) 25%, transparent 25%) 0 0 / 10px 10px,
     linear-gradient(90deg, #355f86, #484b87);
   border: 1px solid #79aee0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
   cursor: grab;
   user-select: none;
@@ -728,7 +723,7 @@
 }
 
 .adjustment-view:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--overlay-highlight);
   outline-offset: 2px;
 }
 
@@ -768,23 +763,8 @@
   opacity: 0.42;
 }
 
-.track-audio .clip-view {
-  background: linear-gradient(180deg, #2d5d40, #24492f);
-  border-color: #3d7f56;
-  color: #cfeedd;
-}
-
 .clip-view.offline,
 .track-audio .clip-view.offline {
-  color: #dfcda8;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      #302a21 0,
-      #302a21 8px,
-      #28231c 8px,
-      #28231c 16px
-    );
   border-color: #8b7147;
   border-style: dashed;
 }
@@ -867,7 +847,7 @@
   min-width: 1px;
   overflow: hidden;
   border-right: 1px solid rgb(225 237 250 / 38%);
-  color: #f1f7ff;
+  color: var(--text-action-bright);
   font-size: 8px;
   font-weight: 700;
   line-height: 12px;
@@ -927,9 +907,9 @@
   padding: 0;
   line-height: 1;
   cursor: pointer;
-  color: #f3d9a0;
-  background: #352b19;
-  border: 1px solid #8a6d31;
+  color: var(--transition-trigger-text);
+  background: var(--transition-trigger-bg);
+  border: 1px solid var(--transition-accent-border);
   border-radius: 50%;
 }
 
@@ -937,17 +917,17 @@
   font-size: 8px;
   font-weight: 700;
   letter-spacing: -0.2px;
-  background: #493a1c;
+  background: var(--transition-trigger-active);
 }
 
 .transition-trigger:hover:not(:disabled) {
-  color: #fff1ca;
-  background: #564521;
-  border-color: #c49a47;
+  color: var(--transition-trigger-hover-text);
+  background: var(--transition-trigger-hover-bg);
+  border-color: var(--transition-trigger-hover-border);
 }
 
 .transition-trigger:focus-visible {
-  outline: 2px solid #e1b557;
+  outline: 2px solid var(--transition-focus);
   outline-offset: 1px;
 }
 
@@ -962,9 +942,9 @@
   inset-inline-start: 12px;
   width: 270px;
   padding: 8px;
-  color: #e8dec6;
+  color: var(--transition-text);
   background: rgba(30, 27, 22, 0.98);
-  border: 1px solid #7b6331;
+  border: 1px solid var(--transition-border);
   border-radius: 5px;
   box-shadow: 0 5px 14px rgba(0, 0, 0, 0.6);
 }
@@ -973,31 +953,31 @@
   display: grid;
   grid-template-columns: 1fr 92px;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: 10px;
-  color: #c9ba98;
+  color: var(--transition-label);
 }
 
 .transition-duration {
   width: 92px;
   height: 21px;
   padding: 0 3px;
-  color: #f5e5bc;
-  background: #17140f;
-  border: 1px solid #65512a;
+  color: var(--transition-input-text);
+  background: var(--transition-input-bg);
+  border: 1px solid var(--transition-input-border);
   border-radius: 2px;
   font: 10px/1 ui-monospace, Consolas, monospace;
   text-align: right;
 }
 
 .transition-duration:focus {
-  outline: 1px solid #e1b557;
+  outline: 1px solid var(--transition-focus);
   outline-offset: 0;
 }
 
 .transition-duration[aria-invalid='true'] {
-  color: #ffc0b8;
-  border-color: #b65b50;
+  color: var(--transition-danger);
+  border-color: var(--transition-invalid-border);
 }
 
 .transition-audio-toggle {
@@ -1005,21 +985,21 @@
   align-items: center;
   gap: 6px;
   margin-top: 7px;
-  color: #c9ba98;
+  color: var(--transition-label);
   font-size: 10px;
 }
 
 .transition-audio-toggle input {
-  accent-color: #b68b38;
+  accent-color: var(--transition-audio-accent);
 }
 
 .transition-type,
 .transition-audio-curve {
   width: 92px;
   height: 21px;
-  color: #f5e5bc;
-  background: #17140f;
-  border: 1px solid #65512a;
+  color: var(--transition-input-text);
+  background: var(--transition-input-bg);
+  border: 1px solid var(--transition-input-border);
   border-radius: 2px;
   font-size: 10px;
 }
@@ -1031,31 +1011,31 @@
 
 .transition-type:focus,
 .transition-audio-curve:focus {
-  outline: 1px solid #e1b557;
+  outline: 1px solid var(--transition-focus);
 }
 
 .transition-availability {
   margin: 7px 0 0;
-  color: #d6b275;
+  color: var(--transition-unavailable);
   font-size: 9px;
   line-height: 1.3;
 }
 
 .transition-availability.is-available {
-  color: #a9c895;
+  color: var(--transition-available);
 }
 
 .transition-error {
   display: block;
   margin-top: 5px;
-  color: #efaaa2;
+  color: var(--transition-error);
   font-size: 9px;
   line-height: 1.25;
 }
 
 .transition-editor-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-xs);
   margin-top: 7px;
 }
 
@@ -1063,30 +1043,30 @@
   min-width: 0;
   height: 21px;
   padding: 0 7px;
-  color: #cdbd99;
-  background: #29251e;
-  border: 1px solid #4d4435;
+  color: var(--transition-button-text);
+  background: var(--transition-button-bg);
+  border: 1px solid var(--transition-button-border);
   border-radius: 3px;
   font-size: 9px;
   cursor: pointer;
 }
 
 .transition-editor-actions button:hover:not(:disabled) {
-  color: #f4e8c9;
-  background: #3a3328;
-  border-color: #756344;
+  color: var(--transition-hover-text);
+  background: var(--transition-hover-bg);
+  border-color: var(--transition-hover-border);
 }
 
 .transition-editor-actions .transition-apply {
-  color: #ffe7ad;
-  background: #4b3d20;
-  border-color: #8a6d31;
+  color: var(--transition-apply-text);
+  background: var(--transition-apply-bg);
+  border-color: var(--transition-accent-border);
 }
 
 .transition-editor-actions .transition-remove:hover:not(:disabled) {
-  color: #ffc0b8;
-  background: #4a2522;
-  border-color: #8d4740;
+  color: var(--transition-danger);
+  background: var(--transition-remove-hover-bg);
+  border-color: var(--transition-remove-hover-border);
 }
 
 .transition-cancel {
@@ -1154,7 +1134,7 @@
   left: 0;
   z-index: 11;
   width: 1px;
-  background: #f4ca64;
+  background: var(--marker-accent);
   box-shadow: 0 0 0 1px rgb(244 202 100 / 18%);
   pointer-events: none;
 }
@@ -1167,8 +1147,8 @@
   overflow: hidden;
   padding: 2px 5px;
   border: 1px solid #d6a944;
-  border-radius: 4px;
-  color: #fff4c5;
+  border-radius: var(--radius-xs);
+  color: var(--guide-label);
   background: #4b3918;
   font-size: 10px;
   line-height: 14px;
@@ -1188,14 +1168,14 @@
 /* ---------------- Phase 4.2 editing tools ---------------- */
 
 .clip-view.selected {
-  outline: 2px solid #8ec2ff;
+  outline: 2px solid var(--clip-selection);
   outline-offset: -2px;
 }
 
 /* Every selected clip keeps the blue group outline. The Inspector-compatible
    primary selection gets an extra inner ring so its ownership is unambiguous. */
 .clip-view.selected.primary-selected {
-  outline-color: #cfe5ff;
+  outline-color: var(--clip-primary-selection);
   box-shadow: inset 0 0 0 2px rgba(92, 159, 230, 0.9);
 }
 
@@ -1203,13 +1183,13 @@
    instead of replacing the selection outline, so both states remain visible. */
 .clip-view:focus-visible {
   z-index: 6;
-  box-shadow: 0 0 0 2px #ffd978;
+  box-shadow: 0 0 0 2px var(--clip-focus);
 }
 
 .clip-view.selected.primary-selected:focus-visible {
   box-shadow:
     inset 0 0 0 2px rgba(92, 159, 230, 0.9),
-    0 0 0 2px #ffd978;
+    0 0 0 2px var(--clip-focus);
 }
 
 @media (forced-colors: active) {
@@ -1306,103 +1286,9 @@
   cursor: ew-resize;
 }
 
-/* Soft Studio timeline surface. Geometry remains frame-driven. */
-.timeline-headers {
-  flex-basis: 178px;
-  width: 178px;
-  overflow: hidden;
-  background: #101c2a;
-  border-right-color: #31465f;
-}
-
-.timeline-headers-corner,
-.timeline-ruler {
-  background: #101b29;
-  border-bottom-color: #2b3d52;
-}
-
-.track-header,
-.timeline-track {
-  height: 44px;
-  flex-basis: 44px;
-  border-bottom-color: #223348;
-}
-
-.track-header {
-  gap: 6px;
-  padding: 0 7px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.track-header-audio,
-.track-audio {
-  background: #112219;
-}
-
-.track-badge {
-  min-width: 24px;
-  color: #d9e7f8;
-  background: #315a8c;
-  border-color: #4275ac;
-}
-
-.track-badge-audio {
-  color: #def0e3;
-  background: #34704d;
-  border-color: #438b60;
-}
-
-.track-header-info {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.track-header-kind,
-.track-header-count {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.track-header-kind {
-  color: #d9e3ef;
-  font-size: 10px;
-}
-
-.track-header-count {
-  color: #71839a;
-  font-size: 8px;
-}
-
-.track-toggle {
-  color: #8292a6;
-  background: #162334;
-  border-color: #304258;
-  filter: none;
-}
-
-.track-toggle:hover {
-  color: #eef4fb;
-  background: #1d2e43;
-}
-
-.timeline-track {
-  background: #101a27;
-}
-
 .timeline-track.track-locked {
   background-image: none;
-  box-shadow: inset 3px 0 0 #5f7085;
-}
-
-.ruler-tick {
-  background: #31445a;
-}
-
-.ruler-label {
-  color: #8799b0;
-  font-size: 9px;
+  box-shadow: inset 3px 0 0 var(--track-lock-indicator);
 }
 
 .clip-view,
@@ -1410,14 +1296,8 @@
   top: 4px;
   bottom: 4px;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 2px 7px rgb(0 0 0 / 18%);
-}
-
-.clip-view {
-  color: #e1ebf7;
-  background: #314e72;
-  border-color: #4e75a1;
 }
 
 .track-audio .clip-view {

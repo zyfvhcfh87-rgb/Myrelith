@@ -1,7 +1,7 @@
 .performance-harness {
   min-height: 100vh;
   padding: 24px;
-  color: var(--text-primary, #f6f5fb);
+  color: #f6f5fb;
   background:
     radial-gradient(circle at top right, rgb(116 90 210 / 22%), transparent 38%),
     #11131a;
