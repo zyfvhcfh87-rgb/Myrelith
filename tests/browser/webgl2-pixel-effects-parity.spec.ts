@@ -156,6 +156,20 @@ test('WebGL2 matches the CPU pixel oracle and retries lost contexts on the CPU',
         const rendered = await composite(true, thresholdDoc, exporting)
         compare(exporting ? 'threshold-track-export' : 'threshold-track-preview', rendered.data, busOracle.data)
       }
+      // A clip 3D LUT feeding a steep downstream track RGB curve must also stay exact.
+      const curveThresholdDoc = structuredClone(thresholdDoc)
+      curveThresholdDoc.tracks[0].videoEffects = [descriptor('curve-step', {
+        kind: 'rgb-curves',
+        params: { ...DEFAULT_COLOR_CURVES, master: '[[0,0],[0.499,0],[0.501,1],[1,1]]' },
+      })]
+      const curveOracle = await composite(false, curveThresholdDoc)
+      if (!curveOracle.data.every((byte, i) => byte === (i % 4 === 3 ? 255 : 0))) {
+        throw new Error('Expected black CPU oracle for clip 3D LUT -> track curve')
+      }
+      for (const exporting of [false, true]) {
+        const rendered = await composite(true, curveThresholdDoc, exporting)
+        compare(exporting ? 'threshold-curve-export' : 'threshold-curve-preview', rendered.data, curveOracle.data)
+      }
       // Preserve coverage of the original mixed chain, including the spatial
       // stages after tetrahedral interpolation that now require CPU rounding.
       const mixed = [correct, curves, wheels, lut('linear'), lut('tetra'), blur(3), sharpen, vignette]

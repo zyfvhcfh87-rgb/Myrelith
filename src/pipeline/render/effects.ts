@@ -8,8 +8,6 @@ import {
   isColorGradingPixel,
   isColorGradingType,
 } from '../../domain/colorGradingEffects'
-import { gradingPlanStacks } from '../../domain/colorGradingBudget'
-import { COLOR_LUT_TYPE } from '../../domain/colorLut'
 import type { VideoCompositionPlan } from '../../domain/videoCompositionPlan'
 import { resolveVideoBusEffects } from '../../domain/videoBusStage'
 import type { AdjustmentItem, Clip, EffectDescriptor, TimelineDoc } from '../../domain/schema'
@@ -46,20 +44,57 @@ export function rethrowVideoEffectStageExecutionError(error: unknown): void {
   if (error instanceof VideoEffectStageExecutionError || error instanceof ColorGradingExecutionError || error instanceof ColorGradingCancelledError) throw error
 }
 
+function orderedPlanEffectStacks(plan: VideoCompositionPlan): readonly (readonly EffectDescriptor[])[] {
+  const stacks: (readonly EffectDescriptor[])[] = []
+  for (const item of plan.items) {
+    if (item.kind === 'title' && !item.title.elements.length) continue
+    if (item.kind === 'clip') {
+      stacks.push(item.request.clip.effects)
+      if (item.trackEffects?.length) stacks.push(item.trackEffects)
+    } else if (item.kind === 'crossfade') {
+      for (const request of item.requests) {
+        if (request.weight > 0 && request.opacity > 0) stacks.push(request.clip.effects)
+      }
+      if (item.trackEffects?.length) stacks.push(item.trackEffects)
+    } else if (item.kind === 'text' || item.kind === 'title') {
+      stacks.push(item.clip.effects)
+      if (item.trackEffects?.length) stacks.push(item.trackEffects)
+    } else if (item.kind === 'adjustment') {
+      stacks.push(item.adjustment.effects)
+    } else if (item.kind === 'video-bus') {
+      stacks.push(item.effects)
+    }
+  }
+  return stacks
+}
+
 /**
- * A terminal 3D LUT in one stack can feed a narrow LUT in a track,
- * adjustment or master stack. The GPU sees only a single stack at a time,
- * so conservatively keep these multi-stack frames on the CPU.
+ * A 3D LUT in one stack can feed a downstream pixel effect in a track,
+ * adjustment or master stack that amplifies ±1/255 float32 rounding deltas
+ * (such as an RGB curve, color wheel, color adjust, sharpen or another LUT).
+ * Contractive spatial passes (vignette, box-blur) have Lipschitz constant <= 1
+ * and stay GPU-accelerated with <= 1/255 error.
  */
 export function requiresCpuLutComposition(plan: VideoCompositionPlan, grading: ColorGradingFrame): boolean {
-  const stacks = gradingPlanStacks(plan).filter((stack) =>
-    stack.some((effect) => effect.enabled && effect.type === COLOR_LUT_TYPE))
-  if (stacks.length < 2) return false
-  for (const stack of stacks) {
-    for (const effect of resolveCanvasEffectStack(stack, true, true, grading.context).pixelEffects) {
-      if (effect.kind !== 'cube-lut') continue
-      const lookup = grading.runtime.borrowLookup(effect)
-      if (lookup.kind === 'lut' && lookup.value.kind === '3d') return true
+  let seen3dLut = false
+  for (const stack of orderedPlanEffectStacks(plan)) {
+    const pixelEffects = resolveCanvasEffectStack(stack, true, true, grading.context).pixelEffects
+    if (pixelEffects.length === 0) continue
+    if (
+      seen3dLut
+      && pixelEffects.some((effect) => effect.kind !== 'vignette' && effect.kind !== 'box-blur')
+    ) {
+      return true
+    }
+    if (!seen3dLut) {
+      for (const effect of pixelEffects) {
+        if (effect.kind !== 'cube-lut') continue
+        const lookup = grading.runtime.borrowLookup(effect)
+        if (lookup.kind === 'lut' && lookup.value.kind === '3d') {
+          seen3dLut = true
+          break
+        }
+      }
     }
   }
   return false

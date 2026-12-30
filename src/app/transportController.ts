@@ -187,6 +187,7 @@ const state: ControllerState = {
 let sourceDrain: Promise<void> | null = null
 let stopSourcePlaybackClock = (): void => {}
 let drainSourcePlaybackClock = async (): Promise<void> => {}
+let hasSourcePlaybackWork = (): boolean => false
 
 /**
  * Source Monitor registers its clock halt and decoder drain here so Program
@@ -196,9 +197,11 @@ let drainSourcePlaybackClock = async (): Promise<void> => {}
 export function registerSourcePlaybackStop(
   stop: () => void,
   drain: () => Promise<void> = async () => undefined,
+  hasWork: () => boolean = () => false,
 ): void {
   stopSourcePlaybackClock = stop
   drainSourcePlaybackClock = drain
+  hasSourcePlaybackWork = hasWork
 }
 
 function haltSourcePlaybackClock(): void {
@@ -683,7 +686,7 @@ function startPlayback(sourceWasPlaying = false): void {
   }
   const generation = ++state.playGeneration
   const { activeSequenceId } = useDocumentStore.getState()
-  if (sourceWasPlaying) {
+  if (sourceWasPlaying || hasSourcePlaybackWork()) {
     const drain = drainPlaybackOwners([sourceDrain, drainSourcePreviewPlayback(), drainSourcePlaybackClock()])
     sourceDrain = drain
     const release = () => { if (sourceDrain === drain) sourceDrain = null }

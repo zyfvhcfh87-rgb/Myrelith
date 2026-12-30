@@ -139,7 +139,7 @@ export class ProjectLibraryController {
   }
 
   private async discardReviewedCopy(entry: RecoveryJournalRecord | undefined): Promise<void> {
-    const snapshotId = entry?.generations.at(-1)?.snapshotId
+    const snapshotId = entry?.latestRawSnapshotId ?? entry?.generations.at(-1)?.snapshotId
     if (!entry || !snapshotId) throw new Error('This recovery copy is no longer available.')
     const locks = this.deps.locks
     if (!locks) throw new Error('This browser cannot verify exclusive access to the project.')

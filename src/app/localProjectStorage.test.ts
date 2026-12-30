@@ -427,7 +427,9 @@ describe('recovery journal storage', () => {
     await expect(storage.getRecoveryJournal('journal-a')).resolves.toMatchObject({
       updatedAt: 1,
       generations: [{ capturedAt: 1 }],
+      latestRawSnapshotId: 'journal-a-snapshot-2',
     })
+    await expect(storage.deleteRecoveryJournal('journal-a', 'journal-a-snapshot-2')).resolves.toBeUndefined()
   })
 
   test('rejects reusing one journal id for a different document', async () => {

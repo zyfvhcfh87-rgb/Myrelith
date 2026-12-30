@@ -199,6 +199,21 @@ describe('project library controller', () => {
     expect(fixture.deleteRecoveryJournal).toHaveBeenCalledWith('journal-recovery', 'snapshot-1')
   })
 
+  test('Home discard uses the raw stored head when the newest generation is corrupt', async () => {
+    const corruptHeadRecord: RecoveryJournalRecord = {
+      ...recovery(),
+      latestRawSnapshotId: 'snapshot-2-corrupt',
+    }
+    const fixture = deps({
+      listRecoveryJournals: vi.fn(async () => [corruptHeadRecord]),
+    })
+    const controller = new ProjectLibraryController(fixture)
+    await controller.refresh()
+
+    await expect(controller.deleteRecoveryJournal('journal-recovery')).resolves.toBe(true)
+    expect(fixture.deleteRecoveryJournal).toHaveBeenCalledWith('journal-recovery', 'snapshot-2-corrupt')
+  })
+
   test('clears only the registered disposable surface then refreshes usage', async () => {
     const clearDisposableStorage = vi.fn(async () => undefined)
     const estimateDisposableStorage = vi

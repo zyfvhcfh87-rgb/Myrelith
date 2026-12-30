@@ -106,6 +106,8 @@ export interface RecoveryJournalRecord {
   generations: RecoveryGeneration[]
   /** Origin-local capability namespace; legacy raw records gain one on read. */
   projectBindingId: string
+  /** Present when the raw stored head generation is unreadable and differs from the newest valid generation. */
+  latestRawSnapshotId?: string
 }
 
 export interface RecoverySnapshotInput {
@@ -347,6 +349,7 @@ function normalizeRecoveryJournal(
   }
   const latest = generations.at(-1)
   if (!latest || latestProjectName === null) return null
+  const rawHead = storedSnapshotId(value)
 
   return {
     version: LOCAL_PROJECT_RECORD_VERSION,
@@ -360,6 +363,7 @@ function normalizeRecoveryJournal(
     // generations keep the binding they were written with and never inherit
     // a later lineage from this field.
     projectBindingId: latest.projectBindingId,
+    ...(rawHead && rawHead !== latest.snapshotId ? { latestRawSnapshotId: rawHead } : {}),
   }
 }
 

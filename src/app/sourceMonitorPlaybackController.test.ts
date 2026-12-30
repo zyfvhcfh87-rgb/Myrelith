@@ -764,4 +764,31 @@ describe('source audio audition', () => {
     await vi.waitFor(() => expect(audio.stop).toHaveBeenCalled())
     expect(fake.pendingCount()).toBe(0)
   })
+
+  test('closing Source with pending audio cleanup still blocks immediate Program playback until retired', async () => {
+    useDocumentStore.getState().setDoc({
+      ...makeDoc(),
+      tracks: [makeTrack('A1', [makeClip('clipA', 120)], 'audio')],
+    })
+    openReadySource()
+    stepShuttle('l')
+    const audio = await startedSourceAudio()
+    await waitForSourceClock()
+    const stopGate = deferred<void>()
+    audio.stop.mockImplementationOnce(() => stopGate.promise)
+
+    closeSource()
+    expect(source().session).toBeNull()
+
+    play()
+    await Promise.resolve()
+    await Promise.resolve()
+    fake.clock.currentTime = 1
+    fake.pump()
+    expect(fake.startAudio).not.toHaveBeenCalled()
+    expect(useTransportStore.getState().playheadFrame).toBe(0)
+
+    stopGate.resolve()
+    await vi.waitFor(() => expect(fake.startAudio).toHaveBeenCalledTimes(1))
+  })
 })

@@ -355,6 +355,40 @@ describe('compositor GPU integration', () => {
     expect([...leg.putImageData.mock.calls[0][0].data.slice(0, 4)]).toEqual([6, 80, 120, 255])
   })
 
+  test('routes a clip 3D LUT followed by a downstream track RGB curve through CPU', async () => {
+    const doc = documentWithBus()
+    doc.masterVideoEffects = []
+    const parsed3d = parseCube('LUT_3D_SIZE 2\n' + Array(8).fill('0.49999999 0.49999999 0.49999999').join('\n'))
+    const lutRecord = portableColorLut('lut-3d', 'Const 3D', parsed3d)
+    const runtime = new ColorGradingRuntime()
+    runtime.setCatalog([lutRecord])
+    const lutEffect: EffectDescriptor = { id: 'e-lut', type: 'builtin.cube-lut', version: 1, enabled: true, params: { lutId: 'lut-3d', strength: 1 } }
+    const curveEffect: EffectDescriptor = { id: 'e-curve', type: 'builtin.rgb-curves', version: 1, enabled: true, params: { ...DEFAULT_COLOR_CURVES, master: '[[0,0],[0.499,0],[0.501,1],[1,1]]' } }
+    doc.tracks[0].clips = [{ ...attributeClip('picture'), effects: [lutEffect] }]
+    doc.tracks[0].videoEffects = [curveEffect]
+    const plan = videoCompositionPlanAtFrame(doc, 0, new Map())
+    const output = makeSurface(), leg = makeSurface(), group = makeSurface()
+    const render = vi.fn(), releaseStorage = vi.fn()
+    try {
+      await compositeFrame(
+        doc,
+        plan,
+        output.ctx,
+        { getFrame: async () => input as unknown as ImageBitmap },
+        { get: () => ({ leg, group }), pixelEffectsGpu: { render, releaseStorage } },
+        undefined,
+        null,
+        null,
+        { runtime, context: runtime.context, check: () => {}, policy: 'bypass' },
+      )
+      expect(render).not.toHaveBeenCalled()
+      expect(leg.getImageData).toHaveBeenCalled()
+      expect(group.getImageData).toHaveBeenCalled()
+    } finally {
+      runtime.dispose()
+    }
+  })
+
   test('worker closure releases the context before acknowledging close', async () => {
     const { gl, createCanvas, loseContext, expectReleased } = webgl()
     const post = vi.fn()

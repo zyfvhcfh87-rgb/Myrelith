@@ -386,6 +386,27 @@ test('a failed solid dip also reports a typed preview failure with no visible me
   expect(source.requests).toEqual([])
 })
 
+test('strict export rejects a solid dip when the group canvas context is lost without throwing', async () => {
+  const doc = makeDoc([makeTrack('video', 'video', [makeClip('a', 0, 3), makeClip('b', 3, 3)], {
+    transitions: [{ id: 'dip', type: 'dip-to-white', fromClipId: 'a', toClipId: 'b', durationFrames: 3,
+      audio: { enabled: false, curve: 'linear' } }],
+  })])
+  const source = makeSource()
+  const surfaces = makeTransitionSurfaceProvider()
+  surfaces.group.ctx.isContextLost = () => true
+  await expect(
+    compositeFrame(
+      doc,
+      3,
+      makeCtx().ctx,
+      source.source,
+      surfaces.provider,
+      fullResolutionPresentationProfile(doc, 'export'),
+    ),
+  ).rejects.toMatchObject({ name: 'TransitionCompositionError' })
+  expect(source.requests).toEqual([])
+})
+
 describe('strict adjustment composition', () => {
   test.each(['acquire', 'copy', 'process', 'publish'])('rejects failed adjustment %s and restores borrowed surfaces', async (step) => {
     const adjustment = createAdjustmentItem(0, 1)

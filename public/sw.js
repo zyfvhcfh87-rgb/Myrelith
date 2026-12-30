@@ -23,11 +23,17 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = (await caches.keys()).filter((name) => /^myrelith-pwa-[a-f0-9]{64}$/.test(name))
     const { active } = await installedVersions()
-    // Older releases predate the activation record.
-    const previous = active ?? names.filter((name) => name !== cacheName).at(-1)
+    // Without activation history (first upgrade from a legacy release),
+    // preserve every existing release cache as a fallback candidate until the
+    // next tracked activation establishes exact release lineage.
+    const fallback = active
+      ? (active !== cacheName ? [active] : [])
+      : names.filter((name) => name !== cacheName)
+    const previous = fallback[0] ?? null
+    const keep = new Set([cacheName, ...fallback])
     const metadata = await caches.open(versions)
-    await metadata.put('/sw.js', Response.json({ active: cacheName, previous }))
-    await Promise.all(names.filter((name) => name !== cacheName && name !== previous)
+    await metadata.put('/sw.js', Response.json({ active: cacheName, previous, fallback }))
+    await Promise.all(names.filter((name) => !keep.has(name))
       .map((name) => caches.delete(name)))
     await self.clients.claim()
   })())
@@ -53,9 +59,15 @@ async function navigate(path) {
 async function previousAsset(request, path) {
   // Another tab may still be editing with the preceding build. Only immutable
   // Vite assets may cross versions, never HTML or unversioned public files.
-  const { previous } = await installedVersions()
-  const hit = previous && await caches.match(path, { cacheName: previous, ignoreVary: true })
-  return hit || fetch(request)
+  const { previous, fallback } = await installedVersions()
+  const candidates = Array.isArray(fallback)
+    ? fallback
+    : (previous ? [previous] : [])
+  for (const name of candidates) {
+    const hit = await caches.match(path, { cacheName: name, ignoreVary: true })
+    if (hit) return hit
+  }
+  return fetch(request)
 }
 
 self.addEventListener('fetch', (event) => {

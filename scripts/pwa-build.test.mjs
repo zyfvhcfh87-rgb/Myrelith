@@ -186,3 +186,26 @@ test('after activation both tabs can lazy-load offline and only two activated re
   await assert.rejects(next.request(a.paths[1]), /Offline/)
   assert.equal(await (await next.request(b.paths[1])).text(), b.entries[b.paths[1]])
 })
+
+test('first upgrade from legacy caches preserves active legacy build even when a waiting release existed', async () => {
+  const caches = storage()
+  const a = build('a'), b = build('b'), c = build('c'), d = build('d')
+  // Simulate legacy A (active) + waiting B (installed) with no activation metadata yet.
+  await worker(a.script, caches).dispatch('install')
+  await worker(b.script, caches).dispatch('install')
+  const firstTracked = worker(c.script, caches)
+  await firstTracked.dispatch('install')
+  await firstTracked.dispatch('activate')
+  assert.deepEqual(caches.deleted, [])
+  assert.equal(await (await firstTracked.request(a.paths[1])).text(), a.entries[a.paths[1]])
+  assert.equal(await (await firstTracked.request(b.paths[1])).text(), b.entries[b.paths[1]])
+  // The next tracked activation has reliable active=C lineage and prunes legacy A and B.
+  const nextTracked = worker(d.script, caches)
+  await nextTracked.dispatch('install')
+  await nextTracked.dispatch('activate')
+  assert.deepEqual(caches.deleted.sort(), [
+    'myrelith-pwa-' + 'a'.repeat(64),
+    'myrelith-pwa-' + 'b'.repeat(64),
+  ])
+  assert.equal(await (await nextTracked.request(c.paths[1])).text(), c.entries[c.paths[1]])
+})

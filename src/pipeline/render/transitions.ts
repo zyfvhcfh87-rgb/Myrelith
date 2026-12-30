@@ -50,6 +50,18 @@ function idsNotIn(left: ClipId[], right: ClipId[]): ClipId[] {
  * Render complete legs before weighting or spatial clipping. Apply the
  * track bus and blend the isolated transition over lower tracks once.
  */
+function assertStrictTransitionContext(
+  ctx: Composite2D,
+  transitionId: string,
+): void {
+  if (ctx.isContextLost?.()) {
+    throw new TransitionCompositionError(
+      transitionId,
+      new Error('Canvas 2D context was lost during transition composition'),
+    )
+  }
+}
+
 export async function compositeTransitionGroup(
   doc: TimelineDoc,
   destination: Composite2D,
@@ -73,6 +85,11 @@ export async function compositeTransitionGroup(
   try {
     const surfaces = surfaceProvider.get()
     borrowedSurfaces = surfaces
+    if (strict) {
+      assertStrictTransitionContext(destination, item.transitionId)
+      assertStrictTransitionContext(surfaces.leg.ctx, item.transitionId)
+      assertStrictTransitionContext(surfaces.group.ctx, item.transitionId)
+    }
     inPresentationSpace(surfaces.group.ctx, presentationScale, () => {
       const group = surfaces.group.ctx
       clearSurface(group, doc)
@@ -192,6 +209,11 @@ export async function compositeTransitionGroup(
     await applyVideoBusToSurface(surfaces.group.ctx, trackEffects, doc, presentationScale, grading, surfaceProvider.pixelEffectsGpu)
 
     blitSurface(destination, surfaces.group.canvas, size, doc, 1, blendMode)
+    if (strict) {
+      assertStrictTransitionContext(surfaces.leg.ctx, item.transitionId)
+      assertStrictTransitionContext(surfaces.group.ctx, item.transitionId)
+      assertStrictTransitionContext(destination, item.transitionId)
+    }
     drawn.push(...ready)
   } catch (e) {
     rethrowLensRemapUnavailable(e)
