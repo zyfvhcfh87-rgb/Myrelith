@@ -1,3 +1,5 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
+import { DraftSection } from './VoiceoverPanel'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createTimelineDoc, DEFAULT_PROJECT_SETTINGS } from '../domain/projectSettings'
@@ -156,6 +158,22 @@ describe('RecordPanel voiceover tab', () => {
     expect(screen.getByText(/0:01\.0/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Recover' }))
     expect(controller.recoverVoiceoverDraft).toHaveBeenCalledWith('voiceover_crash')
+  })
+
+  test('confirms draft and original removal separately', async () => {
+    useVoiceoverDraftStore.setState({ drafts: [
+      { id: 'a', fileName: 'a.wav', sizeBytes: 44, hasJournal: true, state: 'orphaned', assetIds: [], references: [] },
+      { id: 'b', fileName: 'b.wav', sizeBytes: 44, hasJournal: false, state: 'kept', assetIds: ['asset'], references: [] },
+    ] })
+    render(<><DraftSection /><ConfirmDialogHost /></>)
+    fireEvent.click(screen.getByText('Delete'))
+    expect(controller.discardVoiceoverDraft).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByText('Delete draft')) })
+    expect(controller.discardVoiceoverDraft).toHaveBeenCalledWith('a')
+    fireEvent.click(screen.getByText('Delete file'))
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/offline/)
+    await act(async () => { fireEvent.click(screen.getByText('Cancel')) })
+    expect(controller.removeVoiceoverOriginal).not.toHaveBeenCalled()
   })
 
   test('Escape closes the idle panel', () => {

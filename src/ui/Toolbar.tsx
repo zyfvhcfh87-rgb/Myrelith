@@ -3,6 +3,7 @@
  * The heavy export workflow mounts only while its dialog is open.
  */
 
+import { requestConfirm } from '../app/confirmDialogController'
 import { lazy, useCallback, useRef, useState } from 'react'
 import { Command } from '@phosphor-icons/react'
 import {
@@ -21,6 +22,7 @@ import { useOptionalPluginUi } from './plugins/PluginUiHooks'
 import VoiceoverIndicator from './VoiceoverIndicator'
 import { useVoiceoverSetupStore } from '../state/voiceoverCaptureStore'
 
+const SettingsStorageDialog = lazy(() => import('./SettingsStorageDialog'))
 const ExportDialog = lazy(() => import('./ExportDialog'))
 const CollectMediaDialog = lazy(() => import('./CollectMediaDialog'))
 const CaptionEditor = lazy(() => import('./CaptionEditor'))
@@ -59,6 +61,8 @@ function recoveryStatus(
 
 export default function Toolbar() {
   const pluginUi = useOptionalPluginUi()
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [collectOpen, setCollectOpen] = useState(false)
   const [captionsOpen, setCaptionsOpen] = useState(false)
@@ -115,6 +119,11 @@ export default function Toolbar() {
 
   useCommandPaletteShortcut(openCommandPalette)
 
+  const closeSettings = (): void => {
+    setSettingsOpen(false)
+    requestAnimationFrame(() => settingsButtonRef.current?.focus())
+  }
+
   const closeExport = (): void => {
     setExportOpen(false)
     requestAnimationFrame(() => exportButtonRef.current?.focus())
@@ -143,9 +152,12 @@ export default function Toolbar() {
   const openProjects = async (): Promise<void> => {
     if (
       dirty
-      && !window.confirm(
-        'This project has unsaved changes. Leave them behind and return to Projects?',
-      )
+      && !await requestConfirm({
+        title: 'Leave this project?',
+        message: 'This project has unsaved changes. Leave them behind and return to Projects?',
+        confirmLabel: 'Leave project',
+        tone: 'danger',
+      })
     ) {
       return
     }
@@ -279,6 +291,17 @@ export default function Toolbar() {
             Plugins
           </button>
         )}
+        <button
+          ref={settingsButtonRef}
+          type="button"
+          className="toolbar-button"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          disabled={closing}
+          onClick={() => setSettingsOpen(true)}
+        >
+          Settings
+        </button>
         <VoiceoverIndicator
           buttonRef={voiceoverButtonRef}
           open={voiceoverOpen}
@@ -298,6 +321,16 @@ export default function Toolbar() {
         </button>
       </div>
       {commandPaletteOpen && <EditorCommandPalette onClose={closeCommandPalette} />}
+      {settingsOpen && (
+        <LazySurfaceBoundary
+          variant="dialog"
+          loadingLabel="Loading settings…"
+          failureTitle="Settings could not load"
+          onClose={closeSettings}
+        >
+          <SettingsStorageDialog onClose={closeSettings} />
+        </LazySurfaceBoundary>
+      )}
       {captionsOpen && (
         <LazySurfaceBoundary
           variant="dialog"

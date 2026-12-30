@@ -19,6 +19,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   acceptPartialMediaImport,
@@ -36,7 +37,7 @@ import {
   connectActiveAssetMedia,
   connectActiveMediaFolderFiles,
 } from '../app/projectController'
-import { requestProxyGeneration } from '../app/proxyController'
+import { clearAllProxies, requestProxyGeneration } from '../app/proxyController'
 import type { PortableAssetDescriptor } from '../domain/projectFile'
 import {
   withMediaRuntimeFailure,
@@ -96,6 +97,7 @@ vi.mock('../app/proxyController', async (importOriginal) => {
   return {
     ...actual,
     requestProxyGeneration: vi.fn(() => true),
+    clearAllProxies: vi.fn(async () => {}),
   }
 })
 
@@ -1134,14 +1136,14 @@ describe('MediaPool presentation', () => {
           : track
       )),
     })
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
-    render(<MediaPool />)
+    render(<><MediaPool /><ConfirmDialogHost /></>)
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove beach.mp4' }))
 
-    expect(alert).toHaveBeenCalledWith(
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
       'Remove this media\'s clips from every sequence before removing its source.',
     )
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
     expect(useMediaStore.getState().assets.get(asset.id)).toBe(asset)
   })
 
@@ -1650,6 +1652,22 @@ describe('MediaPool presentation', () => {
       expect(useTransportStore.getState().mediaPlacementStatus)
         .toBe('Imported 2 files.')
     })
+  })
+
+  test('waits for confirmation before removing editing proxies', async () => {
+    const { storage, setStorage } = useProxyStore.getState()
+    setStorage({ ...storage, supported: true, itemCount: 1, cacheBytes: 123 })
+    render(<><MediaPool /><ConfirmDialogHost /></>)
+    try {
+      fireEvent.click(screen.getByText('Clear proxies'))
+      expect(clearAllProxies).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Clear proxies'))
+      })
+      expect(clearAllProxies).toHaveBeenCalledOnce()
+    } finally {
+      act(() => setStorage(storage))
+    }
   })
 
   test('hides Organize and proxy until Details and actions is opened', () => {

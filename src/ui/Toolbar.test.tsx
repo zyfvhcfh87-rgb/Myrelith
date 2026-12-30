@@ -1,3 +1,4 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -106,15 +107,14 @@ describe('Toolbar project persistence', () => {
   })
 
   test('guards dirty work before returning to Projects', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
-      .mockReturnValueOnce(true)
-    render(<Toolbar />)
+    render(<><Toolbar /><ConfirmDialogHost /></>)
 
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) })
     expect(leaveActiveProject).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Leave project' })) })
     expect(leaveActiveProject).toHaveBeenCalledOnce()
-    expect(confirm).toHaveBeenCalledTimes(2)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Projects' })).toBeEnabled()
     })
@@ -125,14 +125,13 @@ describe('Toolbar project persistence', () => {
       activeProjectFileName: 'Opened.myrelith',
       hasUnsavedChanges: false,
     })
-    const confirm = vi.spyOn(window, 'confirm')
-    render(<Toolbar />)
+    render(<><Toolbar /><ConfirmDialogHost /></>)
 
     expect(screen.getByText(
       'Opened · Save to enable live save',
     )).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
-    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(leaveActiveProject).toHaveBeenCalledOnce()
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Projects' })).toBeEnabled()

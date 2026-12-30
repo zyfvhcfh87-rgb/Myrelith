@@ -42,7 +42,7 @@ export interface ProjectLibraryControllerDeps {
   clearDisposableStorage?(): Promise<void>
 }
 
-async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> {
+export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> {
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null
   const estimate = await navigator.storage.estimate()
   const normalize = (value: number | undefined): number | null => (
@@ -51,6 +51,16 @@ async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> 
       : null
   )
   return { usage: normalize(estimate.usage), quota: normalize(estimate.quota) }
+}
+
+export function recoveryPayloadBytes(recoveries: readonly RecoveryJournalRecord[]): number {
+  return recoveries.reduce((total, record) => (
+    total + record.generations.reduce((generationTotal, generation) => (
+      generationTotal + new TextEncoder().encode(
+        generation.serializedProject,
+      ).byteLength
+    ), 0)
+  ), 0)
 }
 
 const realDeps: ProjectLibraryControllerDeps = {
@@ -236,13 +246,7 @@ export class ProjectLibraryController {
     const disposableStorage = disposableStorageResult.status === 'fulfilled'
       ? disposableStorageResult.value
       : { bytes: 0, itemCount: 0 }
-    const recoveryBytes = recoveries.reduce((total, record) => (
-      total + record.generations.reduce((generationTotal, generation) => (
-        generationTotal + new TextEncoder().encode(
-          generation.serializedProject,
-        ).byteLength
-      ), 0)
-    ), 0)
+    const recoveryBytes = recoveryPayloadBytes(recoveries)
     const error = errors.length > 0 ? errors.join(' ') : null
     useProjectLibraryStore.setState({
       phase: error ? 'error' : 'ready',

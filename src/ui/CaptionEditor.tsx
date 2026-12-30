@@ -1,3 +1,4 @@
+import { requestConfirm } from '../app/confirmDialogController'
 import {
   lazy,
   Suspense,
@@ -414,8 +415,14 @@ export default function CaptionEditor({ onClose }: CaptionEditorProps) {
               )} />
               Hidden
             </label>
-            <button type="button" className="caption-danger" onClick={() => {
-              if (!window.confirm(`Delete ${track.name} and all its captions?`)) return
+            <button type="button" className="caption-danger" onClick={async () => {
+              if (!await requestConfirm({
+                title: 'Delete caption track?',
+                message: `Delete ${track.name} and all its captions?`,
+                confirmLabel: 'Delete caption track',
+                tone: 'danger',
+              })) return
+              if (useDocumentStore.getState().doc !== doc) return
               run('Caption track deleted.', () => useDocumentStore.getState().deleteCaptionTrack(track.id))
             }}>Delete track</button>
           </fieldset>

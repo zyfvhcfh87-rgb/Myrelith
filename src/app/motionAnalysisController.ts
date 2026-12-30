@@ -1,3 +1,4 @@
+import { derivedDataIsClearing } from './derivedDataOwners'
 import { mediaAssetDecoderBudget } from '../codecs/mediaCodecFallbacks'
 import {
   MAX_ANALYSIS_SAMPLES,
@@ -364,6 +365,9 @@ export class MotionAnalysisController {
       'unsupported-runtime',
       'Motion-analysis controller is disposed',
     ))
+    if (derivedDataIsClearing()) return Promise.reject(new MotionAnalysisError(
+      'cancelled', 'Analysis cache is being cleared',
+    ))
     validateRequest(request)
     const id = jobId(request)
     this.cancelJob(id, 'cancelled')
@@ -491,6 +495,11 @@ export class MotionAnalysisController {
     }
     await this.deps.scheduler.whenIdle()
     await this.deps.storage.removeAsset(projectBindingId, assetId)
+  }
+
+  async cancelAndDrain(): Promise<void> {
+    for (const id of [...this.pending.keys()]) this.cancelJob(id, 'cancelled')
+    await this.deps.scheduler.whenIdle()
   }
 
   async dispose(): Promise<void> {

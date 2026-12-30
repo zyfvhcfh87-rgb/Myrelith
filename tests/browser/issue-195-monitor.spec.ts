@@ -108,8 +108,8 @@ test('Source Monitor, proxy removal, clear and project replacement retire the pr
   await page.evaluate(async () => { const p = '/src/app/localDerivedStorage.ts'; await (await import(p)).localDerivedStorage.clear() })
   expect((await diagnostics(page)).admission.monitorOwners).toBe(0)
   await resetPlayback(page); await start(page)
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Projects', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave project' }).click()
   // Project navigation may ask to discard an unsaved edit; this test owns it.
   await expect(page.getByRole('button', { name: 'Start a new project' })).toBeVisible()
   const ended = await diagnostics(page)

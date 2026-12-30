@@ -1,3 +1,4 @@
+import { registerDerivedDataOwner, withDerivedDataOwnersDrained } from './derivedDataOwners'
 import { describe, expect, it, vi } from 'vitest'
 import type { AnalysisCacheEntry } from '../domain/analysisCache'
 import type { MediaAsset } from '../domain/schema'
@@ -608,6 +609,29 @@ describe('MotionAnalysisController', () => {
       activeJobCount: 0,
       activeDecoderCount: 0,
     })
+  })
+
+  it('quiesces motion writes during cache cleanup and resumes admission afterward', async () => {
+    const storage = storageFixture()
+    const worker = new FakeWorker()
+    worker.holdCompletion = true
+    const workers = [worker, new FakeWorker()]
+    const controller = new MotionAnalysisController(deps(storage.storage, () => workers.shift()!))
+    const unregister = registerDerivedDataOwner(() => controller.cancelAndDrain())
+    try {
+      const rejected = expect(controller.analyze(request())).rejects.toMatchObject({ code: 'cancelled' })
+      await vi.waitFor(() => expect(worker.messages[0]?.type).toBe('run'))
+      await withDerivedDataOwnersDrained(async () => {
+        expect(worker.terminated).toBe(true)
+        expect(controller.snapshot().scheduler.activeJobCount).toBe(0)
+        await expect(controller.analyze(request())).rejects.toMatchObject({ code: 'cancelled' })
+      })
+      await rejected
+      expect((await controller.analyze(request())).fromCache).toBe(false)
+    } finally {
+      unregister()
+      await controller.dispose()
+    }
   })
 
   it('drains the worker before removing an attachment sidecar', async () => {

@@ -465,6 +465,12 @@ describe('architecture guard', () => {
     )).map(edgeLabel)).toEqual([])
 
     const editorClosure = eagerRuntimeClosure(['app/EditorShell.tsx'], edges)
+    expect(launcherClosure).toContain('ui/ConfirmDialogHost.tsx')
+    expect(launcherClosure).not.toContain('codecs/speech/modelCache.ts')
+    for (const closure of [launcherClosure, editorClosure]) {
+      expect(closure).not.toContain('ui/SettingsStorageDialog.tsx')
+      expect(closure).not.toContain('app/settingsStorageController.ts')
+    }
     expect(editorClosure).not.toContain('ui/ExportDialog.tsx')
     expect(editorClosure).not.toContain('ui/OtioInterchangeDialog.tsx')
     expect(editorClosure).not.toContain('ui/CollectMediaDialog.tsx')

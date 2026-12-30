@@ -1,3 +1,4 @@
+import { requestConfirm } from '../app/confirmDialogController'
 import { useState, type FormEvent } from 'react'
 import { useDocumentStore } from '../state/documentStore'
 import { useTransportStore } from '../state/transportStore'
@@ -105,9 +106,16 @@ export default function SequenceControls() {
     setEditor(null)
   }
 
-  const removeActive = (): void => {
+  const removeActive = async (): Promise<void> => {
     if (!active || activeIsRoot) return
-    if (!window.confirm(`Delete sequence “${active.name}”? This can be undone.`)) return
+    if (!await requestConfirm({
+      title: 'Delete sequence?',
+      message: `Delete sequence “${active.name}”? This can be undone.`,
+      confirmLabel: 'Delete sequence',
+      tone: 'danger',
+    })) return
+    const live = useDocumentStore.getState()
+    if (live.project !== project || live.activeSequenceId !== active.id) return
     if (deleteSequence(active.id)) setStatus(`Deleted ${active.name}.`)
     else setStatus('The sequence is protected and could not be deleted.')
   }
