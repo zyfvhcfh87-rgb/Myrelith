@@ -1,3 +1,4 @@
+import { requestConfirm } from '../app/confirmDialogController'
 import {
   useEffect,
   useMemo,
@@ -131,16 +132,22 @@ function resetProjectLaunchSpecularLight(
   button.style.removeProperty('--project-launch-specular-angle')
 }
 
-function confirmRecoveryDiscard(projectName: string): boolean {
-  return window.confirm(
-    `Discard the recovery copy for "${projectName}"? This permanently removes its local unsaved safety copies.`,
-  )
+function confirmRecoveryDiscard(projectName: string): Promise<boolean> {
+  return requestConfirm({
+    title: 'Discard recovery copy?',
+    message: `Discard the recovery copy for "${projectName}"? This permanently removes its local unsaved safety copies.`,
+    confirmLabel: 'Discard copy',
+    tone: 'danger',
+  })
 }
 
-function confirmStaleRecoveryCleanup(count: number): boolean {
-  return window.confirm(
-    `Discard ${count} recovery ${count === 1 ? 'copy' : 'copies'} older than 30 days? This permanently removes only those local unsaved safety copies. It does not delete .myrelith files, source media, remembered access, or newer recovery copies.`,
-  )
+function confirmStaleRecoveryCleanup(count: number): Promise<boolean> {
+  return requestConfirm({
+    title: 'Discard older recovery copies?',
+    message: `Discard ${count} recovery ${count === 1 ? 'copy' : 'copies'} older than 30 days? This permanently removes only those local unsaved safety copies. It does not delete .myrelith files, source media, remembered access, or newer recovery copies.`,
+    confirmLabel: 'Discard older copies',
+    tone: 'danger',
+  })
 }
 
 function formatBytes(bytes: number | null): string {
@@ -170,11 +177,14 @@ function LocalStorageSummary() {
     || storage.disposableItemCount > 0
     || storage.error !== null
 
-  const clearDisposable = (): void => {
+  const clearDisposable = async (): Promise<void> => {
     if (!hasDisposableData || clearing) return
-    const confirmed = window.confirm(
-      `Clear ${formatBytes(storage.disposableBytes)} of disposable derived data? Only registered Myrelith cache or proxy data will be removed. Project files, recovery copies, remembered access, and source media will stay untouched.`,
-    )
+    const confirmed = await requestConfirm({
+      title: 'Clear disposable data?',
+      message: `Clear ${formatBytes(storage.disposableBytes)} of disposable derived data? Only registered Myrelith cache or proxy data will be removed. Project files, recovery copies, remembered access, and source media will stay untouched.`,
+      confirmLabel: 'Clear cache',
+      tone: 'danger',
+    })
     if (!confirmed) return
     setClearing(true)
     void clearDisposableLocalData().finally(() => setClearing(false))
@@ -497,8 +507,8 @@ function HomeScreen() {
                 <button
                   className="project-recovery-cleanup"
                   type="button"
-                  onClick={() => {
-                    if (confirmStaleRecoveryCleanup(staleRecoveries.length)) {
+                  onClick={async () => {
+                    if (await confirmStaleRecoveryCleanup(staleRecoveries.length)) {
                       void discardRecoveryJournals(
                         staleRecoveries.map((recovery) => recovery.journalId),
                       )
@@ -653,8 +663,8 @@ function HomeScreen() {
                                 type="button"
                                 aria-label={`Discard recovery for ${recovery.projectName}`}
                                 title="Permanently discard this recovery copy only"
-                                onClick={() => {
-                                  if (confirmRecoveryDiscard(recovery.projectName)) {
+                                onClick={async () => {
+                                  if (await confirmRecoveryDiscard(recovery.projectName)) {
                                     void discardRecoveryJournal(recovery.journalId)
                                   }
                                 }}

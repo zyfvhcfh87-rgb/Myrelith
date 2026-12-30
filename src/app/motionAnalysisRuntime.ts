@@ -1,8 +1,10 @@
+import { registerDerivedDataOwner } from './derivedDataOwners'
 import { useDocumentStore } from '../state/documentStore'
 import { useMediaStore } from '../state/mediaStore'
 import { MotionAnalysisController } from './motionAnalysisController'
 
 let controller: MotionAnalysisController | null = null
+let unregisterDerived: (() => void) | null = null
 let unsubscribeDocument: (() => void) | null = null
 let unsubscribeMedia: (() => void) | null = null
 let initializationPromise: Promise<void> | null = null
@@ -13,6 +15,7 @@ async function initialize(): Promise<void> {
   if (controller) return
   const next = new MotionAnalysisController()
   controller = next
+  unregisterDerived = registerDerivedDataOwner(() => next.cancelAndDrain())
   unsubscribeDocument = useDocumentStore.subscribe((current, previous) => {
     if (current.doc !== previous.doc) next.reconcile()
   })
@@ -27,6 +30,8 @@ async function disposeRuntime(): Promise<void> {
   if (disposalPromise) return disposalPromise
   disposalPromise = (async () => {
     if (initializationPromise) await initializationPromise.catch(() => undefined)
+    unregisterDerived?.()
+    unregisterDerived = null
     unsubscribeDocument?.()
     unsubscribeMedia?.()
     unsubscribeDocument = null

@@ -79,16 +79,15 @@ test('recovers an unsaved project after a fresh page and clears it on exit', asy
     .toBeVisible()
   await expect(recoveryPage.getByTestId('track-header-V5').getByText('V5', { exact: true })).toBeVisible()
 
-  const dialogPromise = recoveryPage.waitForEvent('dialog')
-  const leavePromise = recoveryPage.getByRole('button', {
-    name: 'Projects',
-    exact: true,
-  }).click()
-  const dialog = await dialogPromise
-  expect(dialog.type()).toBe('confirm')
-  expect(dialog.message()).toContain('unsaved changes')
-  await dialog.accept()
-  await leavePromise
+  const projects = recoveryPage.getByRole('button', { name: 'Projects', exact: true })
+  await projects.click()
+  const dialog = recoveryPage.getByRole('alertdialog', { name: 'Leave this project?' })
+  await expect(dialog).toHaveAccessibleDescription(/unsaved changes/)
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await recoveryPage.keyboard.press('Escape')
+  await expect(projects).toBeFocused()
+  await projects.click()
+  await dialog.getByRole('button', { name: 'Leave project' }).click()
   await expectHome(recoveryPage)
   await expect(recoveryButton).toHaveCount(0)
 

@@ -1,3 +1,4 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -135,9 +136,9 @@ describe('ProjectLaunch', () => {
     expect(startButton.style.getPropertyValue('--project-launch-specular-angle')).toBe('')
   })
 
-  test('recovery search, age groups, and confirmed stale cleanup stay narrowly scoped', () => {
+  test('recovery search, age groups, and confirmed stale cleanup stay narrowly scoped', async () => {
     const now = Date.now()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<ConfirmDialogHost />)
     useProjectLibraryStore.setState({
       phase: 'ready',
       recoveries: [{
@@ -169,11 +170,10 @@ describe('ProjectLaunch', () => {
     fireEvent.click(screen.getByRole('button', {
       name: 'Clean up 1 older than 30 days',
     }))
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/does not delete .myrelith files/)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard older copies' })) })
     expect(libraryController.discardRecoveryJournals)
       .toHaveBeenCalledWith(['journal-old'])
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining('does not delete .myrelith files'),
-    )
   })
 
   test('local storage explains project truth, protected recovery, and empty disposable data', () => {
@@ -199,7 +199,7 @@ describe('ProjectLaunch', () => {
   })
 
   test('still offers disposable cleanup when a corrupt cache prevents an estimate', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<ConfirmDialogHost />)
     useProjectLibraryStore.setState({
       phase: 'ready',
       storage: {
@@ -214,14 +214,15 @@ describe('ProjectLaunch', () => {
     render(<ProjectLaunch />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear disposable data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear cache' }))
 
     await waitFor(() => {
       expect(libraryController.clearDisposableLocalData).toHaveBeenCalledOnce()
     })
   })
 
-  test('home offers recovery and recent entries with removable shortcuts', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  test('home offers recovery and recent entries with removable shortcuts', async () => {
+    render(<ConfirmDialogHost />)
     useProjectLibraryStore.setState({
       phase: 'ready',
       recentProjectsSupported: true,
@@ -266,6 +267,7 @@ describe('ProjectLaunch', () => {
       name: 'Discard recovery for Recovered edit',
     }))
 
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard copy' })) })
     expect(controller.openRecoveryProject).toHaveBeenCalledWith(
       'journal-recovery',
     )
@@ -277,8 +279,8 @@ describe('ProjectLaunch', () => {
     expect(screen.getByText(/never opened automatically/i)).toBeInTheDocument()
   })
 
-  test('discarding a recovery copy requires explicit confirmation', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+  test('discarding a recovery copy requires explicit confirmation', async () => {
+    render(<ConfirmDialogHost />)
     useProjectLibraryStore.setState({
       phase: 'ready',
       recoveries: [{
@@ -296,7 +298,8 @@ describe('ProjectLaunch', () => {
       name: 'Discard recovery for Protected edit',
     }))
 
-    expect(window.confirm).toHaveBeenCalledOnce()
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Protected edit/)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) })
     expect(libraryController.discardRecoveryJournal).not.toHaveBeenCalled()
   })
 

@@ -74,8 +74,8 @@ export function createDisposableStorageController(
   }
 }
 
-export const localDerivedStorage = createDisposableStorageController([
-  {
+export const derivedStorageProviders = {
+  speech: {
     id: 'speech-model-cache-v1',
     async estimate() {
       if (typeof caches === 'undefined') return { bytes: 0, itemCount: 0 }
@@ -87,7 +87,7 @@ export const localDerivedStorage = createDisposableStorageController([
       if (typeof caches !== 'undefined') await (await import('../codecs/speech/modelCache')).removeSpeechModel()
     },
   },
-  {
+  proxies: {
     id: 'opfs-proxy-cache-v1',
     async estimate() {
       const estimate = await proxyStorage.estimate()
@@ -100,7 +100,7 @@ export const localDerivedStorage = createDisposableStorageController([
       await proxyStorage.clear()
     },
   },
-  {
+  analysis: {
     id: 'opfs-analysis-cache-v1',
     async estimate() {
       const estimate = await analysisStorage.estimate()
@@ -113,4 +113,6 @@ export const localDerivedStorage = createDisposableStorageController([
       await analysisStorage.clear()
     },
   },
-])
+} satisfies Record<string, DisposableStorageProvider>
+
+export const localDerivedStorage = createDisposableStorageController(Object.values(derivedStorageProviders))

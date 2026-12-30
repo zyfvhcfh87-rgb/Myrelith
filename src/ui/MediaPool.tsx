@@ -6,6 +6,7 @@
  * controller facades; the component reads serializable store projections only.
  */
 
+import { requestAlert } from '../app/confirmDialogController'
 import {
   memo,
   useCallback,
@@ -1032,7 +1033,7 @@ const MediaPoolItemCard = memo(function MediaPoolItemCard({
             const project = useDocumentStore.getState().project
             const reason = mediaAssetRemovalDisabledReason(project, id)
             if (reason) {
-              window.alert(reason)
+              void requestAlert({ title: 'Cannot remove media', message: reason })
               return
             }
             removeMediaAssetFromProject(project, id)

@@ -260,11 +260,13 @@
 }
 
 /* Soft Studio responsive refinements. */
-@media (max-width: 1250px) {
+@media (max-width: 1600px) {
   .toolbar .placeholder-note {
     display: none;
   }
+}
 
+@media (max-width: 1250px) {
   .media-pool-header {
     padding-right: 12px;
     padding-left: 12px;
@@ -293,13 +295,14 @@
   }
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1360px) {
   .toolbar-project {
     gap: 8px;
   }
 
   /* Keep every toolbar action reachable instead of clipping the row's end. */
   .toolbar-actions {
+    gap: 6px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
@@ -310,6 +313,17 @@
     flex: 0 0 auto;
   }
 
+  .toolbar-commands kbd {
+    display: none;
+  }
+
+  .toolbar-button,
+  .toolbar-export {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 1080px) {
   .toolbar-recovery-status {
     display: none;
   }

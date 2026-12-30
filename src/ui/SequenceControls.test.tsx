@@ -1,5 +1,6 @@
+import ConfirmDialogHost from './ConfirmDialogHost'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
 import { createTimelineDoc, DEFAULT_PROJECT_SETTINGS } from '../domain/projectSettings'
 import type { Clip, TimelineDoc } from '../domain/schema'
 import { defaultSourceTimeMap } from '../domain/sourceTimeMap'
@@ -15,13 +16,12 @@ describe('SequenceControls', () => {
       DEFAULT_PROJECT_SETTINGS,
       'sequence-main',
     ))
-    vi.stubGlobal('confirm', vi.fn(() => true))
     useTransportStore.getState().setSelectedClip(null)
     useSequenceInstanceSelectionStore.getState().setSelectedInstanceId(null)
   })
 
-  test('creates, navigates, renames, duplicates, roots, and deletes definitions', () => {
-    render(<SequenceControls />)
+  test('creates, navigates, renames, duplicates, roots, and deletes definitions', async () => {
+    render(<><SequenceControls /><ConfirmDialogHost /></>)
 
     const picker = screen.getByRole('combobox', { name: 'Active sequence' })
     expect(picker).toHaveValue('sequence-main')
@@ -60,7 +60,7 @@ describe('SequenceControls', () => {
 
     fireEvent.change(picker, { target: { value: createdId } })
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(window.confirm).toHaveBeenCalledOnce()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete sequence' })) })
     expect(useDocumentStore.getState().project.sequences.some(
       (sequence) => sequence.id === createdId,
     )).toBe(false)

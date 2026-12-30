@@ -195,8 +195,8 @@ test('real point tracking previews, applies once, saves/reopens through UI and m
     return parsed.sequences[0].tracks[0].clips[0].animation.effectTracks
   }, serialized)
   expect(downloadedTracks).toEqual(tracks)
-  page.on('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Projects', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave project' }).click()
   await page.getByRole('button', { name: 'Open a project', exact: true }).click()
   await page.getByLabel('Choose a Myrelith project file', { exact: true }).setInputFiles(downloadPath)
   // Paused Auto uses the preregistered 1280x720 project dimensions. Offline
