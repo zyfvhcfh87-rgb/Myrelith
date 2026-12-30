@@ -45,7 +45,7 @@ import {
 } from './sourceTimeMap'
 import {
   createCrossfadePlanResolver,
-  resolveCrossfadeGeometry,
+  createCrossfadeGeometryResolver,
   sourceHandleHeadroomFrames,
   type SourceBoundsCatalog,
 } from './crossfadePlan'
@@ -733,12 +733,12 @@ function seamTransitionsRemainValid(
     const afterTrack = after.tracks.find((track) => track.id === beforeTrack.id)
     if (!afterTrack) return false
     if (afterTrack.transitions.length !== beforeTrack.transitions.length) return false
+    const beforeGeometry = createCrossfadeGeometryResolver(beforeTrack)
+    const afterGeometry = createCrossfadeGeometryResolver(afterTrack)
     const afterIds = new Set(afterTrack.transitions.map((transition) => transition.id))
     for (const transition of beforeTrack.transitions) {
       if (!afterIds.has(transition.id)) return false
-      const beforeGeometry = resolveCrossfadeGeometry(beforeTrack, transition)
-      const afterGeometry = resolveCrossfadeGeometry(afterTrack, transition)
-      if (beforeGeometry && !afterGeometry) return false
+      if (beforeGeometry(transition) && !afterGeometry(transition)) return false
       const beforePlan = beforePlans(beforeTrack.id, transition.id)
       const afterPlan = afterPlans(afterTrack.id, transition.id)
       if (beforePlan.status === 'available' && afterPlan.status !== 'available') {

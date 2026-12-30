@@ -34,3 +34,24 @@ export function readTitleDefinitionCached(value: TitleDefinition): TitleDefiniti
   if (isImmutableTitleDefinition(value)) definitions.set(value, freeze(result, true))
   return result
 }
+
+/**
+ * Revalidate a mutable input against a frozen, fully parsed current definition.
+ * Current definitions have exact fields and no lossy normalization. Walk only
+ * the bounded snapshot, rejecting extra/hidden keys, prototypes and accessors
+ * without invoking user code. No mutable input enters the global cache.
+ */
+export function matchesTitleSnapshot(value: unknown, snapshot: unknown): boolean {
+  if (Object.is(value, snapshot)) return true
+  if (value === null || typeof value !== 'object' || snapshot === null || typeof snapshot !== 'object') return false
+  if (Array.isArray(value) !== Array.isArray(snapshot)
+    || Object.getPrototypeOf(value) !== Object.getPrototypeOf(snapshot)) return false
+  const keys = Reflect.ownKeys(snapshot)
+  if (Reflect.ownKeys(value).length !== keys.length) return false
+  for (const key of keys) {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    if (!field || !('value' in field) || field.enumerable !== (key !== 'length')
+      || !matchesTitleSnapshot(field.value, Reflect.get(snapshot, key))) return false
+  }
+  return true
+}

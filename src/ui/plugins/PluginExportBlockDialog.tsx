@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { boundedPluginUiText } from './pluginUiCopy'
 import type { PluginEffectIssueView } from './pluginUiTypes'
 
@@ -95,6 +95,17 @@ function PluginExportBlockReview({
   const [reviewingBypass, setReviewingBypass] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const bypassRequirementId = useId()
+  const reviewButton = useRef<HTMLButtonElement>(null)
+  const confirmation = useRef<HTMLInputElement>(null)
+
+  // Leave the surrounding dialog's initial focus alone, including Strict Mode remounts.
+  const previousStep = useRef(reviewingBypass)
+  useLayoutEffect(() => {
+    if (previousStep.current === reviewingBypass) return
+    previousStep.current = reviewingBypass
+    if (reviewingBypass) confirmation.current?.focus()
+    else reviewButton.current?.focus()
+  }, [reviewingBypass])
 
   const exportBypassed = (): void => {
     if (!confirmed || busy) return
@@ -137,6 +148,7 @@ function PluginExportBlockReview({
         <BlockingIssueList issues={issues} />
         <label className="plugin-bypass-confirmation">
           <input
+            ref={confirmation}
             type="checkbox"
             checked={confirmed}
             disabled={busy}
@@ -181,6 +193,7 @@ function PluginExportBlockReview({
           ) : null}
           <button
             type="button"
+            ref={reviewButton}
             className="plugin-button-danger-quiet"
             disabled={busy}
             onClick={() => setReviewingBypass(true)}

@@ -425,6 +425,32 @@ describe('planSequenceEdit rejections', () => {
     }))).toEqual(locked)
   })
 
+  test.each(['lift', 'extract'] as const)('%s checks only link groups punched by the half-open range', (kind) => {
+    const doc = makeDoc([
+      makeTrack('V1', 'video', [
+        makeClip('before', 0, 20, 0, 'g1'), makeClip('middle', 20, 20),
+        makeClip('after', 40, 20, 0, 'g2'),
+      ]),
+      makeTrack('A1', 'audio', [
+        makeClip('beforeA', 0, 20, 0, 'g1'), makeClip('afterA', 40, 20, 0, 'g2'),
+      ], true),
+    ])
+    const plan = (start: number, end: number) => planSequenceEdit(input({
+      doc, kind, videoTargetTrackId: 'V1', audioTargetTrackId: null,
+      timelineInFrame: start, timelineOutExclusive: end,
+    }))
+    const accepted = plan(20, 40)
+    expect(accepted.status).toBe('ok')
+    const result = applySequenceEdit(doc, accepted, null)
+    expect(clipsOf(result, 'V1').map((clip) => clip.timelineRange.startFrame))
+      .toEqual([0, kind === 'extract' ? 20 : 40])
+    expect(result.tracks[1]).toBe(doc.tracks[1])
+    for (const rejected of [plan(19, 40), plan(20, 41)]) {
+      expect(rejected).toEqual({ status: 'reject', reason: 'linked-participant-locked' })
+      expect(applySequenceEdit(doc, rejected, null)).toBe(doc)
+    }
+  })
+
   test('a locked unrelated link group does not block lift', () => {
     const doc = makeDoc([
       makeTrack('V1', 'video', [makeClip('video', 0, 40, 0, 'g1')]),

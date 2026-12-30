@@ -97,6 +97,9 @@ export function replaceClipAnimation(
   return withTrack(doc, loc.trackIndex, { ...loc.track, clips })
 }
 
+// Single-key clip/effect operations below remain as compatibility fixtures
+// for domain tests. Production edits use the atomic animation batch planner.
+
 /** Add or replace one exact property/time keyframe. Duplicate time is replace. */
 export function setClipKeyframe(
   doc: TimelineDoc,

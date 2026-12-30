@@ -1298,6 +1298,7 @@ export default function ExportDialog({ onClose }: ExportDialogProps) {
               onCancel={() => {
                 invalidatePluginPreparation('plugin-export-review-dismissed')
                 setPluginBlock(null)
+                startButtonRef.current?.focus()
               }}
               onRetry={() => {
                 invalidatePluginPreparation('plugin-export-review-retry')

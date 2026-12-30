@@ -1361,6 +1361,18 @@ describe('Export dialog lifecycle', () => {
     expect(port.cancel).toHaveBeenCalledWith('plugin-export-start-failed')
   })
 
+  test('dismissing the inline plugin block returns focus to the export trigger', async () => {
+    preparedPort({ prepare: vi.fn().mockResolvedValue(blockedPrepared()) })
+    renderPluginToolbar()
+    await openDialog()
+    const start = await readyStartButton()
+    fireEvent.click(start)
+    const back = await screen.findByRole('button', { name: 'Back to editor' })
+    back.focus()
+    fireEvent.click(back)
+    expect(start).toHaveFocus()
+  })
+
   test('fences a deferred reviewed bypass approval through unmount', async () => {
     const approval = deferred<ReturnType<typeof readyPrepared>>()
     const port = preparedPort({

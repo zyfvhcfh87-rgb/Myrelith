@@ -48,9 +48,6 @@ import {
 /* ------------------------------------------------------------------ */
 
 const R30: FrameRate = { num: 30, den: 1 }
-const R24: FrameRate = { num: 24, den: 1 }
-const R60: FrameRate = { num: 60, den: 1 }
-const R_NTSC: FrameRate = { num: 30_000, den: 1_001 }
 const BUDGET: LocalDecoderBudget = {
   fileBytes: 5,
   durationMicroseconds: 1_000_000,
@@ -342,10 +339,9 @@ function openAcked(
   ctx: { worker: FakeWorker; bridge: RenderWorkerBridge },
   assetId: string,
   blob: Blob,
-  rate: FrameRate,
   runtimeToken: object = {},
 ): Promise<void> {
-  const done = ctx.bridge.openAsset(assetId, blob, rate, BUDGET, runtimeToken)
+  const done = ctx.bridge.openAsset(assetId, blob, BUDGET, runtimeToken)
   ctx.worker.ackLatestSetup(assetId)
   return done
 }
@@ -430,8 +426,8 @@ describe('renderFrame entry building', () => {
       }),
     ])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['a']), R30)
-    await openAcked({ worker, bridge }, 'B', new Blob(['b']), R60)
+    await openAcked({ worker, bridge }, 'A', new Blob(['a']))
+    await openAcked({ worker, bridge }, 'B', new Blob(['b']))
 
     void render(bridge, 10, 'seek')
 
@@ -465,7 +461,9 @@ describe('renderFrame entry building', () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 10)])])
 
     const streaming = makeBridge(doc)
-    await openAcked(streaming, 'A', new Blob(['video']), R24)
+    const opening = streaming.bridge.openAsset('A', new Blob(['video']), { ...BUDGET, framesPerSecond: 24 })
+    streaming.worker.ackLatestSetup('A')
+    await opening
     const streamingResult = render(streaming.bridge, 2, 'seek')
     const streamingRequest = streaming.worker.renderFrames()[0]!
     expect(streamingRequest.sources[0]?.targetTimestampUs).toBe(66_667)
@@ -501,7 +499,7 @@ describe('renderFrame entry building', () => {
       makeTrack('V6', 'video', [makeClip('gap', 'A', 90, 10)]), // not active at 5
     ])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     void render(bridge, 5, 'seek')
 
@@ -527,7 +525,7 @@ describe('Blob-backed streaming path', () => {
     const ready: string[] = []
     bridge.onAssetReady = (assetId) => ready.push(assetId)
 
-    const done = bridge.openAsset('A', blob, R_NTSC, BUDGET)
+    const done = bridge.openAsset('A', blob, BUDGET)
 
     expect(worker.openAssets()).toHaveLength(1)
     expect(worker.openAssets()[0]).toEqual({
@@ -636,8 +634,8 @@ describe('Blob-backed streaming path', () => {
     const firstBlob = new Blob(['first'])
     const secondBlob = new Blob(['second'])
 
-    const first = bridge.openAsset('A', firstBlob, R30, BUDGET)
-    await expect(bridge.openAsset('A', secondBlob, R60, BUDGET)).rejects.toThrow(
+    const first = bridge.openAsset('A', firstBlob, BUDGET)
+    await expect(bridge.openAsset('A', secondBlob, BUDGET)).rejects.toThrow(
       'asset A registration already pending',
     )
     expect(worker.openAssets().map((message) => message.blob)).toEqual([firstBlob])
@@ -645,7 +643,7 @@ describe('Blob-backed streaming path', () => {
     worker.ackLatestSetup('A')
     await expect(first).resolves.toBeUndefined()
 
-    const replacement = bridge.openAsset('A', secondBlob, R60, BUDGET)
+    const replacement = bridge.openAsset('A', secondBlob, BUDGET)
     expect(worker.openAssets().map((message) => message.blob)).toEqual([
       firstBlob,
       secondBlob,
@@ -660,7 +658,7 @@ describe('Blob-backed streaming path', () => {
       makeTrack('V2', 'video', [makeClip('two', 'A', 0, 200)]),
     ])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R_NTSC)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const playback = render(bridge, 100, 'playback')
     const first = worker.renderFrames()[0]
@@ -715,7 +713,7 @@ describe('Blob-backed streaming path', () => {
       makeTrack('V2', 'video', [makeClip('missing', 'NOPE', 0, 100)]),
     ])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const result = render(bridge, 3, 'seek')
     const postedRender = worker.renderFrames()[0]
@@ -738,7 +736,7 @@ describe('Blob-backed streaming path', () => {
   test('a newer streaming request supersedes the posted request immediately', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const first = render(bridge, 1, 'playback')
     const second = render(bridge, 2, 'seek')
@@ -768,7 +766,7 @@ describe('Blob-backed streaming path', () => {
   test('an open error removes the failed registration', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    const opening = bridge.openAsset('A', new Blob(['bad']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['bad']), BUDGET)
 
     worker.emit({
       type: 'error',
@@ -794,7 +792,7 @@ describe('Blob-backed streaming path', () => {
 
   test('a typed worker source failure preserves file-level classification', async () => {
     const { worker, bridge } = makeBridge(makeDoc([]))
-    const opening = bridge.openAsset('A', new Blob(['bad']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['bad']), BUDGET)
 
     worker.emit({
       type: 'error',
@@ -819,7 +817,7 @@ describe('Blob-backed streaming path', () => {
 
   test('a typed worker source failure preserves a video resource limit', async () => {
     const { worker, bridge } = makeBridge(makeDoc([]))
-    const opening = bridge.openAsset('A', new Blob(['bad']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['bad']), BUDGET)
 
     worker.emit({
       type: 'error',
@@ -847,7 +845,7 @@ describe('Blob-backed streaming path', () => {
     const { worker, bridge } = makeBridge(doc)
     const warnings: string[] = []
     bridge.onWorkerError = (message) => warnings.push(message)
-    const opening = bridge.openAsset('A', new Blob(['replacement']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['replacement']), BUDGET)
 
     worker.emit({
       type: 'error',
@@ -874,7 +872,7 @@ describe('Blob-backed streaming path', () => {
   test('releaseAsset rejects a pending open and omits its source afterward', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    const opening = bridge.openAsset('A', new Blob(['video']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['video']), BUDGET)
 
     bridge.releaseAsset('A')
     await expect(opening).rejects.toThrow('asset released')
@@ -906,7 +904,6 @@ describe('Blob-backed streaming path', () => {
     const replacement = bridge.openAsset(
       'A',
       new Blob(['new-video']),
-      R30,
       BUDGET,
     )
     const replacementSetupId = worker.latestSetupId('A')
@@ -945,7 +942,6 @@ describe('Blob-backed streaming path', () => {
     const oldOpening = bridge.openAsset(
       'A',
       new Blob(['old-video']),
-      R30,
       BUDGET,
     )
     const oldSetupId = worker.latestSetupId('A')
@@ -1208,7 +1204,7 @@ describe('reply routing', () => {
   test('a request-fatal error settles the render as an error result', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const result = render(bridge, 1, 'seek')
     const requestId = worker.renderFrames()[0].requestId
@@ -1224,7 +1220,7 @@ describe('reply routing', () => {
     const { worker, bridge } = makeBridge(doc)
     const warnings: string[] = []
     bridge.onWorkerError = (m) => warnings.push(m)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const result = render(bridge, 1, 'seek')
     const requestId = worker.renderFrames()[0].requestId
@@ -1251,7 +1247,6 @@ describe('reply routing', () => {
       { worker, bridge },
       'A',
       new Blob(['video']),
-      R30,
       runtimeToken,
     )
     const assetFailures: Array<{
@@ -1347,7 +1342,6 @@ describe('reply routing', () => {
       { worker, bridge },
       'A',
       new Blob(['first']),
-      R30,
       oldToken,
     )
     const warnings: string[] = []
@@ -1361,7 +1355,6 @@ describe('reply routing', () => {
     const replacement = bridge.openAsset(
       'A',
       new Blob(['second']),
-      R60,
       BUDGET,
       newToken,
     )
@@ -1403,7 +1396,7 @@ describe('reply routing', () => {
   test('releaseAsset drops the source: later frames skip the asset', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     bridge.releaseAsset('A')
     expect(worker.posted.some((p) => p.msg.type === 'releaseAsset')).toBe(true)
@@ -1415,10 +1408,10 @@ describe('reply routing', () => {
   test('dispose closes the worker and settles everything in flight', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
 
     const inflight = render(bridge, 1, 'seek')
-    const opening = bridge.openAsset('B', new Blob(['other']), R30, BUDGET)
+    const opening = bridge.openAsset('B', new Blob(['other']), BUDGET)
 
     const closing = bridge.dispose()
 
@@ -1517,8 +1510,8 @@ describe('native worker terminal failures', () => {
       makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])]),
       handler,
     )
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
-    const opening = bridge.openAsset('B', new Blob(['other']), R30, BUDGET)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
+    const opening = bridge.openAsset('B', new Blob(['other']), BUDGET)
     const telemetry = bridge.requestRuntimeTelemetry()
     const plan = readyPluginPlan()
     const rendering = bridge.renderFrame(plan, 'seek')
@@ -1577,7 +1570,7 @@ describe('native worker terminal failures', () => {
     expect(worker.terminated).toBe(true)
     expect(worker.terminateCount).toBe(1)
 
-    await expect(bridge.openAsset('C', new Blob(['retry']), R30, BUDGET))
+    await expect(bridge.openAsset('C', new Blob(['retry']), BUDGET))
       .rejects.toThrow(expected)
     const retryRender = render(bridge, 2, 'seek')
     await expect(retryRender).resolves.toMatchObject({
@@ -1600,7 +1593,7 @@ describe('native worker terminal failures', () => {
     fire,
   ) => {
     const { worker, bridge } = makeBridge()
-    const opening = bridge.openAsset('A', new Blob(['video']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['video']), BUDGET)
     const telemetry = bridge.requestRuntimeTelemetry()
     const closing = bridge.dispose()
     expect(worker.terminated).toBe(false)
@@ -1649,7 +1642,7 @@ describe('postMessage send failures', () => {
   test('setDoc does not supersede or replace the snapshot until the send commits', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
     const rendering = render(bridge, 1, 'seek')
     const requestId = worker.renderFrames()[0].requestId
 
@@ -1708,12 +1701,12 @@ describe('postMessage send failures', () => {
   test('openAsset and openImage roll back stale registrations', async () => {
     const { worker, bridge } = makeBridge()
     throwOn(worker, 'openAsset')
-    await expect(bridge.openAsset('B', new Blob(['video']), R30, BUDGET))
+    await expect(bridge.openAsset('B', new Blob(['video']), BUDGET))
       .rejects.toThrow('structured clone failed')
-    await expect(bridge.openAsset('B', new Blob(['video']), R30, BUDGET))
+    await expect(bridge.openAsset('B', new Blob(['video']), BUDGET))
       .rejects.toThrow('structured clone failed')
     worker.throwOnPost = null
-    const opening = bridge.openAsset('B', new Blob(['video']), R30, BUDGET)
+    const opening = bridge.openAsset('B', new Blob(['video']), BUDGET)
     worker.ackLatestSetup('B')
     await expect(opening).resolves.toBeUndefined()
 
@@ -1729,7 +1722,7 @@ describe('postMessage send failures', () => {
   test('releaseAsset keeps the source until the worker is told', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
     throwOn(worker, 'releaseAsset')
     expect(() => bridge.releaseAsset('A')).toThrow('structured clone failed')
     expect(worker.posted.filter(({ msg }) => msg.type === 'releaseAsset')).toHaveLength(0)
@@ -1785,7 +1778,7 @@ describe('postMessage send failures', () => {
   test('a failed render send never rejects and does not supersede the previous frame', async () => {
     const doc = makeDoc([makeTrack('V1', 'video', [makeClip('a', 'A', 0, 100)])])
     const { worker, bridge } = makeBridge(doc)
-    await openAcked({ worker, bridge }, 'A', new Blob(['video']), R30)
+    await openAcked({ worker, bridge }, 'A', new Blob(['video']))
     const first = render(bridge, 1, 'seek')
     const firstId = worker.renderFrames()[0].requestId
 
@@ -1826,7 +1819,7 @@ describe('postMessage send failures', () => {
 
   test('dispose still settles waiters and terminates when close cannot be posted', async () => {
     const { worker, bridge } = makeBridge()
-    const opening = bridge.openAsset('A', new Blob(['video']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['video']), BUDGET)
     const telemetry = bridge.requestRuntimeTelemetry()
     throwOn(worker, 'close')
     const closing = bridge.dispose()
@@ -1866,13 +1859,13 @@ describe('postMessage send failures', () => {
 
   test('a dead-worker send fails the whole bridge instead of leaving stale state', async () => {
     const { worker, bridge } = makeBridge()
-    const opening = bridge.openAsset('A', new Blob(['video']), R30, BUDGET)
+    const opening = bridge.openAsset('A', new Blob(['video']), BUDGET)
     worker.terminated = true
-    await expect(bridge.openAsset('B', new Blob(['other']), R30, BUDGET))
+    await expect(bridge.openAsset('B', new Blob(['other']), BUDGET))
       .rejects.toThrow('Worker has been terminated')
     await expect(opening).rejects.toThrow('Worker has been terminated')
     expect(worker.terminateCount).toBe(1)
-    await expect(bridge.openAsset('C', new Blob(['retry']), R30, BUDGET))
+    await expect(bridge.openAsset('C', new Blob(['retry']), BUDGET))
       .rejects.toThrow('Worker has been terminated')
   })
 })

@@ -12,6 +12,8 @@ import type {
 import {
   createCrossfadeAudioWindowIndex,
   createCrossfadePlanResolver,
+  createCrossfadeGeometryResolver,
+  resolveCrossfadeGeometry,
   crossfadeFrameGroupAt,
   evaluateCrossfadeDraft,
   evaluateCrossfadeUpdate,
@@ -1012,4 +1014,24 @@ describe('per-document crossfade plan resolver', () => {
       'unavailable/duration-exceeds-video-capacity',
     ]) expect(statuses.get(key) ?? 0, key).toBeGreaterThan(0)
   })
+})
+
+test('indexed geometry matches standalone validation without rescanning clips per seam', () => {
+  const clips = Array.from({ length: 200 }, (_, i) => clip(String(i), 'asset', i * 10, 10, 20))
+  clips.push({ ...clips[0] })
+  let reads = 0
+  const indexed = createCrossfadeGeometryResolver(track('V1', 'video', new Proxy(clips, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+      return Reflect.get(target, key, receiver)
+    },
+  })))
+  const original = track('V1', 'video', clips)
+  for (let i = 0; i < clips.length; i++) {
+    const seam = transition('fade', String(i), String(i + 1), i % 3 ? 4 : 30)
+    expect(indexed(seam)).toEqual(resolveCrossfadeGeometry(original, seam))
+  }
+  expect(indexed(transition('ambiguous', '0', '1', 4))).toBeNull()
+  expect(indexed(transition('skipped', '1', '3', 4))).toBeNull()
+  expect(reads).toBe(clips.length)
 })

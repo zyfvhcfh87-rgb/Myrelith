@@ -36,6 +36,7 @@ import {
   createEqualPowerPlaybackCurve,
   createWebAudioPlaybackOutput,
   PLAYBACK_EQUAL_POWER_CURVE_POINTS,
+  projectRatePlaybackCursor,
   startTimelineAudioPlayback,
   type PlaybackAssetResolver,
   type PlaybackAudioBuffer,
@@ -868,8 +869,7 @@ describe('startTimelineAudioPlayback scheduling', () => {
 
     expect(h.output.scheduled).toHaveLength(2)
     for (const [index, event] of h.output.scheduled.entries()) {
-      // Reference: the former per-sample fold of the lower frame, which only
-      // interpolates toward a contiguous next buffer at the tail.
+      // Fold the two neighbours before interpolating, including the seam.
       const expectedLeft = new Float32Array(2_400)
       const expectedRight = new Float32Array(2_400)
       for (let sample = 0; sample < 2_400; sample++) {
@@ -880,9 +880,11 @@ describe('startTimelineAudioPlayback scheduling', () => {
         const lower = Math.min(2_204, Math.floor(position))
         const fraction = Math.max(0, Math.min(1, position - lower))
         const first = foldDecodedFrameToStereo(planes[index]!, lower)
-        const second = index === 0 && lower === 2_204 && fraction > 1e-10
-          ? foldDecodedFrameToStereo(planes[1]!, 0)
-          : first
+        const second = lower < 2_204
+          ? foldDecodedFrameToStereo(planes[index]!, lower + 1)
+          : index === 0 && fraction > 1e-10
+            ? foldDecodedFrameToStereo(planes[1]!, 0)
+            : first
         expectedLeft[sample] = first[0] + (second[0] - first[0]) * fraction
         expectedRight[sample] = first[1] + (second[1] - first[1]) * fraction
       }
@@ -892,6 +894,19 @@ describe('startTimelineAudioPlayback scheduling', () => {
         .toEqual(Array.from(expectedRight))
     }
     await session.stop()
+  })
+
+  test('same-rate PCM passes through by identity, and gaps interpolate toward silence only', async () => {
+    const { context } = makePlaybackHarness()
+    const first = makePlanarAudioBuffer([Float32Array.of(1, 1)], 24_000)
+    const second = makePlanarAudioBuffer([Float32Array.of(-1, -1)], 48_000)
+    const cursor = projectRatePlaybackCursor(context, makeCursor([
+      { buffer: first, timestamp: 0, duration: first.duration },
+      { buffer: second, timestamp: 1, duration: second.duration },
+    ]).cursor, 48_000)
+    expect((await cursor.next()).value?.buffer.getChannelData(0)).toEqual(Float32Array.of(1, 1, 1, 0.5))
+    expect((await cursor.next()).value?.buffer).toBe(second)
+    await cursor.close()
   })
 
   test('keeps the project-rate resample cursor from walking backward', async () => {

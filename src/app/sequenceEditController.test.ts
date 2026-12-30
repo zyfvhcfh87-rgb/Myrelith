@@ -140,6 +140,33 @@ describe('sequence edits', () => {
     expect(useDocumentStore.getState().doc.tracks[0]!.clips).toHaveLength(2)
   })
 
+  test('offline rolls use durable bounds and reject exhausted or missing handles atomically', () => {
+    const asset = { ...sourceAsset(), id: 'asset-existing' }
+    useMediaStore.getState().addAsset(asset)
+    useMediaStore.getState().disconnectAsset(asset.id)
+    expect(useMediaStore.getState().assets.size).toBe(0)
+    useDocumentStore.getState().setDoc({
+      ...documentFixture(),
+      tracks: [track('V1', 'video', [
+        clip('left', 0, 40),
+        { ...clip('right', 40, 30), sourceRange: { startFrame: 10, durationFrames: 30 } },
+      ])],
+    })
+    const before = useDocumentStore.getState().doc
+    const roll = (rollDeltaFrames: number) => executeSequenceEdit('roll', { playheadFrame: 40, rollDeltaFrames })
+    expect(roll(21).executed).toBe(false)
+    expect(useDocumentStore.getState().doc).toBe(before)
+    expect(roll(5).executed).toBe(true)
+    expect(useDocumentStore.getState().doc.tracks[0].clips.map((item) => item.sourceRange)).toEqual([
+      { startFrame: 0, durationFrames: 45 }, { startFrame: 15, durationFrames: 25 },
+    ])
+    useDocumentStore.getState().undo()
+    useMediaStore.getState().removeAsset(asset.id)
+    expect(roll(5).executed).toBe(false)
+    expect(useDocumentStore.getState().doc).toBe(before)
+    expect(useDocumentStore.getState().past).toHaveLength(0)
+  })
+
   test('lift without timeline In/Out stays disabled', () => {
     expect(resolveEditorCommand('timeline.lift')).toMatchObject({
       enabled: false,
@@ -175,12 +202,7 @@ describe('sequence edits', () => {
         track('A1', 'audio'),
       ],
     })
-    useMediaStore.setState({
-      descriptors: new Map(),
-      assets: new Map([[existing.id, existing]]),
-      visuals: new Map(),
-      compatibility: new Map(),
-    })
+    useMediaStore.getState().addAsset(existing)
     const transport = useTransportStore.getState()
     transport.setPlayheadFrame(0)
     transport.setTimelineIn()

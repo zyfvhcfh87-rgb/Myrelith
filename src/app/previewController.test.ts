@@ -104,7 +104,6 @@ class FakeBridge implements BridgeLike {
   opened: Array<{
     assetId: string
     blob: Blob
-    rate: FrameRate
     budget: LocalDecoderBudget
     runtimeToken: object
   }> = []
@@ -121,7 +120,6 @@ class FakeBridge implements BridgeLike {
   openImpl: (
     assetId: string,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ) => Promise<void> = async () => {}
@@ -152,12 +150,11 @@ class FakeBridge implements BridgeLike {
   async openAsset(
     assetId: string,
     blob: Blob,
-    rate: FrameRate,
     budget: LocalDecoderBudget,
     runtimeToken: object,
   ): Promise<void> {
-    this.opened.push({ assetId, blob, rate, budget, runtimeToken })
-    await this.openImpl(assetId, blob, rate, budget, runtimeToken)
+    this.opened.push({ assetId, blob, budget, runtimeToken })
+    await this.openImpl(assetId, blob, budget, runtimeToken)
     this.onAssetReady?.(assetId)
   }
 
@@ -939,7 +936,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: asset.id,
       blob,
-      rate: F60,
       budget: {
         fileBytes: 1,
         durationMicroseconds: 2_000_000,
@@ -1327,7 +1323,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: reconnected.id,
       blob,
-      rate: F60,
       budget: expect.objectContaining({
         fileBytes: 1,
         durationMicroseconds: 2_000_000,
@@ -1369,7 +1364,6 @@ describe('previewController', () => {
     expect(bridge.opened).toEqual([{
       assetId: online.id,
       blob,
-      rate: F60,
       budget: expect.objectContaining({
         fileBytes: 1,
         durationMicroseconds: 2_000_000,
