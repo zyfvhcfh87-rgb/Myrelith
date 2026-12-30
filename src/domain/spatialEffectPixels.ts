@@ -8,7 +8,7 @@ const clamped = (value: number, end: number): number => Math.max(0, Math.min(end
 function record(work: SpatialEffectWork | undefined, scratch: number, visits: number) {
   if (work) { work.scratchBytesPeak = Math.max(work.scratchBytesPeak, scratch); work.pixelVisits += visits }
 }
-function radius(value: number, surface: number, project: number): number { return Math.max(0, Math.round(value * surface / project)) }
+export function spatialRadius(value: number, surface: number, project: number): number { return Math.max(0, Math.round(value * surface / project)) }
 function shadowRowCapacity(height: number, ry: number, dy: number): number {
   return Math.min(height, 2 * ry + Math.abs(dy) + 2)
 }
@@ -24,15 +24,15 @@ export function spatialEffectScratchBytes(effect: SpatialPixelEffect, geometry: 
   if (spatialEffectIsIdentity(kind, params)) return 0
   const { surfaceWidth: width, surfaceHeight: height, projectWidth, projectHeight } = geometry
   if (kind === 'box-blur') return Math.max(
-    radius(Number(params.radius), width, projectWidth) === 0 ? 0 : width * 4,
-    radius(Number(params.radius), height, projectHeight) === 0 ? 0 : height * 4,
+    spatialRadius(Number(params.radius), width, projectWidth) === 0 ? 0 : width * 4,
+    spatialRadius(Number(params.radius), height, projectHeight) === 0 ? 0 : height * 4,
   )
   if (kind === 'sharpen') return width * 12
   if (kind === 'vignette') return 0
   if (kind === 'drop-shadow') return width * (8 + shadowRowCapacity(height,
-    radius(Number(params.radius), height, projectHeight), Math.round(Number(params.offsetY) * height / projectHeight)))
-  return outlineScratch(width, height, radius(Number(params.width), width, projectWidth),
-    radius(Number(params.width), height, projectHeight)).bytes
+    spatialRadius(Number(params.radius), height, projectHeight), Math.round(Number(params.offsetY) * height / projectHeight)))
+  return outlineScratch(width, height, spatialRadius(Number(params.width), width, projectWidth),
+    spatialRadius(Number(params.width), height, projectHeight)).bytes
 }
 
 function blurAxis(rgba: Uint8ClampedArray, width: number, height: number, r: number, horizontal: boolean, work?: SpatialEffectWork) {
@@ -200,13 +200,13 @@ export function applySpatialEffect(rgba: Uint8ClampedArray, effect: SpatialPixel
   if (spatialEffectIsIdentity(kind, params)) return
   const { surfaceWidth: width, surfaceHeight: height, projectWidth, projectHeight } = geometry
   if (kind === 'box-blur') {
-    blurAxis(rgba, width, height, radius(Number(params.radius), width, projectWidth), true, work)
-    blurAxis(rgba, width, height, radius(Number(params.radius), height, projectHeight), false, work)
+    blurAxis(rgba, width, height, spatialRadius(Number(params.radius), width, projectWidth), true, work)
+    blurAxis(rgba, width, height, spatialRadius(Number(params.radius), height, projectHeight), false, work)
   } else if (kind === 'sharpen') sharpen(rgba, geometry, Number(params.amount), work)
   else if (kind === 'vignette') vignette(rgba, geometry, Number(params.strength), Number(params.radius), Number(params.softness), work)
   else {
     const color = [1, 3, 5].map((start) => Number.parseInt(String(params.color).slice(start, start + 2), 16))
-    if (kind === 'drop-shadow') shadow(rgba, geometry, radius(Number(params.radius), width, projectWidth), radius(Number(params.radius), height, projectHeight), Math.round(Number(params.offsetX) * width / projectWidth), Math.round(Number(params.offsetY) * height / projectHeight), Number(params.opacity), color, work)
-    else outline(rgba, geometry, radius(Number(params.width), width, projectWidth), radius(Number(params.width), height, projectHeight), Number(params.opacity), color, work)
+    if (kind === 'drop-shadow') shadow(rgba, geometry, spatialRadius(Number(params.radius), width, projectWidth), spatialRadius(Number(params.radius), height, projectHeight), Math.round(Number(params.offsetX) * width / projectWidth), Math.round(Number(params.offsetY) * height / projectHeight), Number(params.opacity), color, work)
+    else outline(rgba, geometry, spatialRadius(Number(params.width), width, projectWidth), spatialRadius(Number(params.width), height, projectHeight), Number(params.opacity), color, work)
   }
 }

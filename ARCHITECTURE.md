@@ -106,6 +106,8 @@ non-negotiable rules. Re-read it at the start of every coding session.
     task queue, shared with finite export; replacement waits for the serial
     composite chain), `pipeline/lensRemap.ts` and `pipeline/lensRemapWebgl.ts` (the bounded
     source-space WebGL2 contract/backend owned by that worker),
+    `pipeline/pixelEffectsWebgl.ts` (the optional pixel accelerator owned by
+    the worker and separately by each finite export sink),
     `pipeline/static-image.ts` (the bounded browser/worker-safe still-image
     inspection + decode boundary). The focused
     `workers/renderWorker/contracts.ts` and `workers/renderWorker/state.ts`
@@ -189,12 +191,24 @@ referenced tables into the receiving project, independently of library deletion.
 `pipeline/colorGradingRuntime.ts` owns a serialized 2 MiB/256-entry derived cache
 and disposable task queue for each render owner. Clip, adjustment, track/master,
 expanded child composition and trusted-plugin stages use the same evaluator.
-Replacement and disposal wait for borrowed work; new grading yields every 4,096
+Replacement and disposal wait for borrowed work. CPU grading yields every 4,096
 pixels and enters the aggregate frame/surface budget. Enabled unavailable grading
 blocks export. Preview bypass reports its reason without rewriting descriptors.
 App-owned gestures publish temporary data-only documents through transport state,
 then commit one validated edit. See [the grading contract](docs/COLOR_GRADING.md)
 for exact math, supported LUTs, limits and qualification evidence.
+
+The compositor may borrow `pipeline/pixelEffectsWebgl.ts` through the scratch
+surface provider. One synchronous upload and copy handles a complete eligible
+stack of corrections, curves, wheels, 1D/3D LUTs, box blur, sharpen and vignette.
+RGBA8 ping-pong passes preserve descriptor and blur-axis rounding. CPU lookup
+tokens identify a separate 2 MiB/256-entry texture LRU including upload scratch.
+Program reserves the larger of CPU and GPU work. GPU admission counts three
+RGBA8 surfaces, both lookup caches, retained lens surfaces and export readback.
+Before CPU work, lens reallocation or a resize, the owner releases optional
+storage. Plugin and unsupported stacks stay on the CPU. GL errors or context
+loss retire the backend and retry the untouched input on the CPU. Worker close
+and sink release dispose all GL resources and the owned canvas.
 
 ## Optional multicam monitoring
 

@@ -1,9 +1,10 @@
 /**
  * Render surfaces owned by one finite export sink: the output canvas, the
- * optional lens-correction WebGL backend, and the lazily created transition
+ * optional lens and pixel effects WebGL backends, and the lazily created transition
  * leg/group scratch canvases. The sink releases them exactly once.
  */
 
+import { WebGl2PixelEffectsBackend } from './pixelEffectsWebgl'
 import { errorMessage } from '../domain/errors'
 import { hasVideoBusEffects, videoBusRenderBudgetError } from '../domain/videoBusStage'
 import type { TimelineDoc } from '../domain/schema'
@@ -27,7 +28,7 @@ export interface ExportRenderSurfaces {
   readonly ctx: Composite2D
   readonly lensRemapProvider: LensRemapProvider | null
   readonly transitionSurfaceProvider: TransitionSurfaceProvider
-  /** Idempotent: disposes the lens backend and shrinks every owned canvas. */
+  /** Idempotent: disposes both WebGL backends and shrinks every owned canvas. */
   release(): void
 }
 
@@ -124,6 +125,10 @@ export function createExportRenderSurfaces(
     throw new Error(`Could not create the ${options.label} 2D context`)
   }
 
+  const pixelEffectsGpu = new WebGl2PixelEffectsBackend({
+    includeExportReadback: true,
+    retainedLensBytes: () => lensBackend?.retainedBytes() ?? 0,
+  })
   let transitionSurfaces: TransitionSurfaces | null = null
   let released = false
   return {
@@ -131,6 +136,7 @@ export function createExportRenderSurfaces(
     ctx: context as Composite2D,
     lensRemapProvider,
     transitionSurfaceProvider: {
+      pixelEffectsGpu,
       get: () => {
         if (transitionSurfaces) return transitionSurfaces
         const scratchSettings: CanvasRenderingContext2DSettings = {
@@ -157,6 +163,7 @@ export function createExportRenderSurfaces(
     release: () => {
       if (released) return
       released = true
+      pixelEffectsGpu.dispose()
       lensBackend?.dispose()
       lensBackend = null
       if (transitionSurfaces) {

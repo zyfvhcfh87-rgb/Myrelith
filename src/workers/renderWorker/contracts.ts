@@ -59,6 +59,8 @@ export interface RenderWorkerEnv {
   releaseStreamingBitmapSurface?(): void
   /** Create the scratch compositing surface (new OffscreenCanvas). */
   createCanvas(width: number, height: number): RenderCanvasLike
+  /** The optional pixel accelerator owns this distinct, initially tiny canvas. */
+  createPixelEffectsCanvas?(): OffscreenCanvas
   /** Create this worker owner's one reusable manual lens-remap backend. */
   createLensRemapBackend?(): WebGl2LensRemapBackend
   /** Monotonic milliseconds for render timing and scope cadence. */
