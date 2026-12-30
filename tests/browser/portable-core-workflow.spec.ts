@@ -52,12 +52,10 @@ test('file inputs and downloads carry an edit through offline reopen, relink and
   expect(serialized).not.toContain('blob:')
   await expect(page.getByText('Copy downloaded · unsaved changes')).toBeVisible()
 
-  const confirmation = page.waitForEvent('dialog')
-  const leave = button('Projects').click()
-  const dialog = await confirmation
-  expect(dialog.message()).toContain('unsaved changes')
-  await dialog.accept()
-  await leave
+  await button('Projects').click()
+  const leaveDialog = page.getByRole('alertdialog', { name: 'Leave this project?' })
+  await expect(leaveDialog).toContainText('unsaved changes')
+  await leaveDialog.getByRole('button', { name: 'Leave project', exact: true }).click()
   await button('Open a project').click()
   await expect(button('Open and remember a Myrelith project file')).toHaveCount(0)
   await page.getByLabel('Choose a Myrelith project file').setInputFiles(savedPath)
