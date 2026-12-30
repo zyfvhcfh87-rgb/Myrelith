@@ -60,7 +60,7 @@ and before evidence packaging, digest
 
 ## Preserved evidence
 
-[Lossless failure bundle](keyboard-4727236-second-failure.tar.gz): 16,216,690 bytes,
+[Original bundle in Git history](failure-archives.md): 16,216,690 bytes,
 71 members / 70 independently verified hashes. Archive SHA256:
 `ff448397b664ebf28fdb30d1d4d9f0ea5adf6790505618464635a7e2b0c9084b`.
 [Companion metadata](keyboard-4727236-second-failure.sha256.json) records identity.

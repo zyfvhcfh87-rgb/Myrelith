@@ -86,8 +86,8 @@ unchanged; no full-suite/performance run or integration sync occurred.
 
 ## Preserved evidence and next gate
 
-Native bundle was completed before any source edit. Committed archive:
-g3-cd24868-motion-failure.tar.gz,3800907bytes,45members with44 verified member
+The [original bundle in Git history](failure-archives.md) was completed before
+any source edit. It has 3,800,907 bytes, 45 members with 44 verified member
 hashes. SHA2565d41269485789aa73461cc1bab7cae6974a3d242416f4f31501b2cf978de9f53.
 It contains raw JSON/trace/PNGs, decoded exact attachments, complete native/outer
 proof, source manifest and10 frozen source files. A derived audit's attachment
