@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Clip, TimelineDoc, Track } from './schema'
 import { defaultClipAnimation, resolveClipAnimationAtFrame } from './clipAnimation'
 import { DEFAULT_CLIP_AUDIO_SETTINGS } from './clipInspector'
@@ -213,6 +213,8 @@ describe('clip animation document operations', () => {
   })
 
   test('audio reset on default settings still keys an animated volume', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const keyed = setClipKeyframe(
       setClipKeyframe(doc([clip()], 'audio'), 'clip-1', 'volume', {
         frame: 0,
@@ -240,9 +242,14 @@ describe('clip animation document operations', () => {
       volume: 1,
       audio: { fadeInFrames: 1_000 },
     })).toBe(keyed)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] updateClipAudio rejected: fadeInFrames must be a safe integer from 0 to 40',
+    )
   })
 
   test('rejects incompatible, locked, and out-of-range animated edits', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const audioDocument = doc([clip()], 'audio')
     const lockedDocument = doc([clip()], 'video', true)
     const animated = setClipKeyframe(doc(), 'clip-1', 'opacity', {
@@ -263,9 +270,16 @@ describe('clip animation document operations', () => {
     })).toBe(lockedDocument)
     expect(updateClipVisualAtFrame(animated, 'clip-1', 100, { opacity: 0.5 }))
       .toBe(animated)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] setClipKeyframe rejected: audio clips support only volume and balance keyframes'],
+      ['[operations] setClipKeyframe rejected: track track-1 is locked'],
+      ['[operations] updateClipVisualAtFrame rejected: playhead must be inside the clip to edit animated values'],
+    ])
   })
 
   test('authors volume keys on audio clips and rejects visual keys there', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const original = doc([clip()], 'audio')
     const keyed = setClipKeyframe(original, 'clip-1', 'volume', {
       frame: 0,
@@ -280,5 +294,8 @@ describe('clip animation document operations', () => {
       value: 1,
       easing: linear,
     })).toBe(original)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] setClipKeyframe rejected: audio clips support only volume and balance keyframes',
+    )
   })
 })

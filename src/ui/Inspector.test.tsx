@@ -924,10 +924,12 @@ describe('Inspector', () => {
     await user.click(screen.getByRole('button', { name: 'Open Left (%) animation' }))
     expect(doc().project).toBe(beforeAnimation)
     expect(useTransportStore.getState().animationFocusedLane).toMatchObject({ kind: 'effect', effectId: mask.id, parameter: 'x' })
-    const releaseAnimation = animationEditorController.init()
-    try {
-      expect(animationEditorController.setKey(useTransportStore.getState().animationFocusedLane!, 10, 0.25)).toBeNull()
-    } finally { releaseAnimation() }
+    act(() => {
+      const releaseAnimation = animationEditorController.init()
+      try {
+        expect(animationEditorController.setKey(useTransportStore.getState().animationFocusedLane!, 10, 0.25)).toBeNull()
+      } finally { releaseAnimation() }
+    })
     expect(clipA().animation?.effectTracks?.[0]).toMatchObject({
       effectId: mask.id,
       parameter: 'x',

@@ -138,15 +138,17 @@ export function trimAacPaddingPacket(
 ): void {
   const packetStart = Math.round(packet.timestamp * sampleRate)
   const packetSamples = Math.round(packet.duration * sampleRate)
-  const remaining = Math.max(0, targetSamples - packetStart)
-  if (packetSamples <= remaining) return
-
-  // Mediabunny 1.50.9 invokes onEncodedPacket synchronously immediately
-  // before handing this same object to the muxer. Narrowing the final
-  // packet's duration removes codec padding without changing the exact PCM
-  // samples submitted.
-  ;(packet as unknown as { duration: number }).duration =
-    remaining / sampleRate
+  // Mediabunny 1.50.9 passes this packet directly to the MP4 muxer after
+  // onEncodedPacket. MP4 derives the preceding duration from the next start.
+  // Some native encoders flush multiple whole packets beyond the last PCM
+  // sample, so even zero-duration padding must start at the timeline end.
+  const timing = packet as { timestamp: number; duration: number }
+  if (packetStart >= targetSamples) {
+    timing.timestamp = targetSamples / sampleRate
+    timing.duration = 0
+  } else if (packetStart + packetSamples > targetSamples) {
+    timing.duration = (targetSamples - packetStart) / sampleRate
+  }
 }
 
 /** Submit one interleaved chunk to the encoder; the sample closes in finally. */

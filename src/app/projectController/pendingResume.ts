@@ -18,6 +18,7 @@ export interface PendingResume {
   origin: ResumeProjectSummary['origin']
   persisted: boolean
   recoveryJournalId?: string
+  recoverySnapshotId?: string
   recoveryCapturedAt?: number
   assets: Map<string, MediaAsset>
   compatibility: Map<string, MediaCompatibilityItem>
@@ -114,6 +115,7 @@ export function pendingPersistenceSession(
   }
   if (pending.recoveryJournalId) {
     session.recoveryJournalId = pending.recoveryJournalId
+    session.recoverySnapshotId = pending.recoverySnapshotId
   }
   if (pending.recoveryCapturedAt !== undefined) {
     session.recoveryCapturedAt = pending.recoveryCapturedAt

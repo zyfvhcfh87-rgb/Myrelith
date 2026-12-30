@@ -398,7 +398,7 @@ describe('Ruler', () => {
     expect(seek).toHaveAccessibleName('Timeline playhead')
     expect(seek).toHaveAccessibleDescription(/Arrow keys move one frame/)
 
-    seek.focus()
+    act(() => { seek.focus() })
     expect(seek).toHaveFocus()
     fireEvent.keyDown(seek, { key: 'ArrowRight' })
     expect(useTransportStore.getState().playheadFrame).toBe(1)

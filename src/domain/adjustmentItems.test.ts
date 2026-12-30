@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import {
   addAdjustmentEffect,
   adjustmentEditDeltaBounds,
@@ -62,6 +62,8 @@ function clip(id: string, startFrame: number, durationFrames: number): Clip {
 
 describe('bounded adjustment timeline items', () => {
   test('inserts only on an unlocked video gap without inventing media fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const start = doc()
     start.tracks[0]!.clips.push(clip('lower', 0, 20))
     const item = createAdjustmentItem(20, 10, 'Scene grade')
@@ -74,9 +76,15 @@ describe('bounded adjustment timeline items', () => {
     expect(insertAdjustment(start, 'V1', { ...item, timelineRange: { startFrame: 10, durationFrames: 10 } }))
       .toBe(start)
     expect(insertAdjustment(start, 'A1', item)).toBe(start)
+    expect(warn.mock.calls).toEqual([
+      ['[adjustment-items] insertAdjustment rejected: insert would overlap another timeline item'],
+      ['[adjustment-items] insertAdjustment rejected: adjustments require a video track'],
+    ])
   })
 
   test('moves and trims within exact neighboring clip/adjustment bounds', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const start = doc()
     start.tracks[0]!.clips.push(clip('before', 0, 10), clip('after', 40, 10))
     const item = createAdjustmentItem(20, 10)
@@ -89,6 +97,10 @@ describe('bounded adjustment timeline items', () => {
     expect(trimAdjustment(inserted, item.id, 'start', -10).tracks[0]!.adjustments?.[0]
       ?.timelineRange).toEqual({ startFrame: 10, durationFrames: 20 })
     expect(trimAdjustment(inserted, item.id, 'end', 11)).toBe(inserted)
+    expect(warn.mock.calls).toEqual([
+      ['[adjustment-items] moveAdjustment rejected: move would overlap another timeline item'],
+      ['[adjustment-items] trimAdjustment rejected: trim would overlap another timeline item'],
+    ])
   })
 
   test('splits and duplicates with fresh item/effect identities and one local animation origin', () => {
@@ -148,6 +160,8 @@ describe('bounded adjustment timeline items', () => {
   })
 
   test('admits only declared post-composite effects while preserving unknown/source stages', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     let start = doc()
     const item = createAdjustmentItem(0, 20)
     start = insertAdjustment(start, 'V1', item)
@@ -172,6 +186,9 @@ describe('bounded adjustment timeline items', () => {
       'unsupported',
     ])
     expect(resolution.pixelEffects).toHaveLength(0)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[adjustment-items] addAdjustmentEffect rejected: effect is not declared safe for a post-composite surface',
+    )
   })
 
   test('animates supported color parameters at the exact local frame', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { titleEffectAnimationParameterSpec } from './titleEffectAnimation'
 import { createColorAdjustEffect, createMaskEffect, createChromaKeyEffect, registeredEffects } from './effectStack'
 import { expandedTitleProject, legacyTitleProject, replaceFirstTitleClip } from '../test/titleOwnerFixtures'
@@ -29,6 +29,8 @@ describe('completed title effect animation', () => {
   })
 
   test('existing authoring helpers and actual resolution agree without opening geometric framing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const project = replaceFirstTitleClip(expandedTitleProject(), (clip) => ({ ...clip, effects: [createColorAdjustEffect('color')] }))
     const before = project.sequences[0]
     const keyed = setEffectKeyframe(before, 'root-text', 'color', 'exposure', scalarKey(0, 0))
@@ -43,6 +45,10 @@ describe('completed title effect animation', () => {
     expect(setEffectKeyframe(future, 'root-text', 'color', 'exposure', scalarKey(6, 1))).toBe(future)
     expect(updateEffectParamsAtFrame(future, 'root-text', 'color', 5, { exposure: 0.2, contrast: 0.2 })).toBe(future)
     expect(resolveClipAnimationAtFrame(future.tracks[0].clips[0], 5).effects[0].params.exposure).toBe(0)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] setEffectKeyframe rejected: builtin.color-adjust.exposure is not keyframeable'],
+      ['[operations] updateEffectParamsAtFrame rejected: builtin.color-adjust.exposure keyframe value is invalid'],
+    ])
   })
 
   test('stored unavailable effect lanes remain intact and inactive', () => {

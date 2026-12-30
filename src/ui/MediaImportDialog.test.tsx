@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { useEditShortcuts } from '../app/useEditShortcuts'
 import type { Clip, TimelineDoc, Track } from '../domain/schema'
@@ -173,7 +173,7 @@ describe('MediaImportDialog', () => {
     const { rerender } = render(<MediaImportDialog />)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
 
-    useMediaImportStore.setState({ ...INITIAL_MEDIA_IMPORT_STATE })
+    act(() => { useMediaImportStore.setState({ ...INITIAL_MEDIA_IMPORT_STATE }) })
     rerender(<MediaImportDialog />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(opener).toHaveFocus()

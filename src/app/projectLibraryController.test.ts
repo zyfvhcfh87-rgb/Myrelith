@@ -57,6 +57,9 @@ function deps(
   overrides: Partial<ProjectLibraryControllerDeps> = {},
 ): ProjectLibraryControllerDeps {
   return {
+    locks: { request: async (name, _options, callback) => {
+      await callback({ name, mode: 'exclusive' })
+    } },
     supportsRecentProjects: vi.fn(() => true),
     listRecentProjects: vi.fn(async () => [recent()]),
     listRecoveryJournals: vi.fn(async () => [recovery()]),
@@ -141,19 +144,44 @@ describe('project library controller', () => {
     const controller = new ProjectLibraryController(fixture)
     await controller.refresh()
     vi.mocked(fixture.listRecentProjects).mockResolvedValue([])
-    vi.mocked(fixture.listRecoveryJournals).mockResolvedValue([])
-
     await expect(controller.forgetRecentProject('doc-recent')).resolves.toBe(true)
+    vi.mocked(fixture.listRecoveryJournals).mockResolvedValue([])
     await expect(controller.deleteRecoveryJournal('journal-recovery'))
       .resolves.toBe(true)
 
     expect(fixture.forgetRecentProject).toHaveBeenCalledWith('doc-recent')
     expect(fixture.deleteRecoveryJournal)
-      .toHaveBeenCalledWith('journal-recovery')
+      .toHaveBeenCalledWith('journal-recovery', 'snapshot-1')
     expect(useProjectLibraryStore.getState()).toMatchObject({
       recentProjects: [],
       recoveries: [],
     })
+  })
+
+  test.each(['single', 'bulk'])('%s Home discard refuses an open project', async (mode) => {
+    const request = vi.fn<NonNullable<ProjectLibraryControllerDeps['locks']>['request']>(
+      async (_name, _options, callback) => { await callback(null) },
+    )
+    const fixture = deps({ locks: { request } })
+    const controller = new ProjectLibraryController(fixture)
+    await controller.refresh()
+    const result = mode === 'single'
+      ? await controller.deleteRecoveryJournal('journal-recovery')
+      : await controller.deleteRecoveryJournals(['journal-recovery'])
+    expect(result).toBe(false)
+    expect(request).toHaveBeenCalledWith('myrelith-project-recovery:doc-recovery',
+      { mode: 'exclusive', ifAvailable: true }, expect.any(Function))
+    expect(fixture.deleteRecoveryJournal).not.toHaveBeenCalled()
+    expect(useProjectLibraryStore.getState().error).toMatch(/open in another tab/)
+  })
+
+  test('Home cannot discard a shared journal without Web Locks', async () => {
+    const fixture = deps({ locks: undefined })
+    const controller = new ProjectLibraryController(fixture)
+    await controller.refresh()
+    expect(await controller.deleteRecoveryJournal('journal-recovery')).toBe(false)
+    expect(fixture.deleteRecoveryJournal).not.toHaveBeenCalled()
+    expect(useProjectLibraryStore.getState().error).toMatch(/exclusive access/)
   })
 
   test('bulk cleanup deletes only exact loaded recovery ids once', async () => {
@@ -168,7 +196,7 @@ describe('project library controller', () => {
     ])).resolves.toBe(true)
 
     expect(fixture.deleteRecoveryJournal).toHaveBeenCalledTimes(1)
-    expect(fixture.deleteRecoveryJournal).toHaveBeenCalledWith('journal-recovery')
+    expect(fixture.deleteRecoveryJournal).toHaveBeenCalledWith('journal-recovery', 'snapshot-1')
   })
 
   test('clears only the registered disposable surface then refreshes usage', async () => {

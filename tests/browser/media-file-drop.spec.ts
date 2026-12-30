@@ -193,7 +193,7 @@ async function showOsInsertionMarker(page: Page, trackId: string): Promise<void>
   await expect(page.getByTestId('media-placement-ghost')).toBeVisible()
 }
 
-test.beforeAll(() => {
+function prepareFfmpegFixtures(): void {
   const encoders = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' })
   if (encoders.error) {
     test.skip('code' in encoders.error && encoders.error.code === 'ENOENT',
@@ -204,7 +204,7 @@ test.beforeAll(() => {
   test.skip(!/\blibx264\b/.test(encoders.stdout) || !/\baac\b/.test(encoders.stdout),
     'File-drop fixtures require ffmpeg with libx264 and AAC encoders')
   generateSourceBoundFixtures()
-})
+}
 
 test('OS file drops stay in the editor and finish Media Pool and timeline import', async ({
   page,
@@ -253,6 +253,30 @@ test('OS file drops stay in the editor and finish Media Pool and timeline import
     .toHaveCount(0)
   await expectPoolItem(page, 'still.png')
 
+  await page.getByTestId('track-V2').drop({
+    files: [pngFile('one.png'), pngFile('two.png')],
+  })
+  await expect(page).toHaveURL(editorUrl)
+  await expect(page.getByTestId('media-drop-status')).toHaveText(
+    'Drop one file on the timeline; drop multiple files into Media.',
+  )
+  await expect(page.getByTestId('media-placement-ghost')).toHaveCount(0)
+
+  await testInfo.attach('media-file-drop', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  expect(problems, problems.join('\n')).toEqual([])
+})
+
+test('places linked video and standalone audio from FFmpeg fixtures', async ({ page }) => {
+  test.setTimeout(120_000)
+  prepareFfmpegFixtures()
+  const problems: string[] = []
+  collectProblems(page, problems)
+  await createProject(page)
+  const editorUrl = page.url()
+  await showOsInsertionMarker(page, 'V1')
   await dropFilesAt(page, 'track-V1', [
     fixtureFile('avc-aac.mp4', 'video/mp4', avcAacPath),
   ])
@@ -288,18 +312,6 @@ test('OS file drops stay in the editor and finish Media Pool and timeline import
   await assertIntegerDropFrame(page, 'A1', 'aac-only.m4a, audio clip')
   await expectPoolItem(page, 'aac-only.m4a')
 
-  await page.getByTestId('track-V2').drop({
-    files: [pngFile('one.png'), pngFile('two.png')],
-  })
   await expect(page).toHaveURL(editorUrl)
-  await expect(page.getByTestId('media-drop-status')).toHaveText(
-    'Drop one file on the timeline; drop multiple files into Media.',
-  )
-  await expect(page.getByTestId('media-placement-ghost')).toHaveCount(0)
-
-  await testInfo.attach('media-file-drop', {
-    body: await page.screenshot(),
-    contentType: 'image/png',
-  })
   expect(problems, problems.join('\n')).toEqual([])
 })

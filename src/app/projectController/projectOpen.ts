@@ -42,6 +42,7 @@ interface ProjectCandidateSource {
   expectedDocumentId?: string
   handle?: LocalProjectFileHandle
   recoveryJournalId?: string
+  recoverySnapshotId?: string
   recoveryCapturedAt?: number
   projectBindingId?: string
   collectedRestore?: {
@@ -146,6 +147,7 @@ async function prepareProjectCandidate(
     origin: source.origin,
     persisted: source.persisted,
     recoveryJournalId: source.recoveryJournalId,
+    recoverySnapshotId: source.recoverySnapshotId,
     recoveryCapturedAt: source.recoveryCapturedAt,
     assets: new Map(),
     compatibility: new Map(),
@@ -387,6 +389,7 @@ export async function openRecoveryProject(
         persisted: false,
         expectedDocumentId: record.documentId,
         recoveryJournalId: record.journalId,
+        recoverySnapshotId: recovery.snapshotId,
         recoveryCapturedAt: recovery.capturedAt,
         projectBindingId: recovery.projectBindingId
           ?? record.projectBindingId

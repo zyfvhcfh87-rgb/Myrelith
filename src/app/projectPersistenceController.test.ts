@@ -7,6 +7,7 @@ import {
   vi,
   type Mock,
 } from 'vitest'
+import { RecoveryChangedError } from './localProjectStorage'
 import { parseProjectFile } from '../domain/projectFile'
 import {
   DEFAULT_PROJECT_SETTINGS,
@@ -97,6 +98,12 @@ function makeDeps(
   overrides: Partial<ProjectPersistenceDeps> = {},
 ): ProjectPersistenceDeps {
   return {
+    tabs: {
+      tabId: 'test',
+      locks: { request: async (name, _options, callback) => {
+        await callback({ name, mode: 'exclusive' })
+      } },
+    },
     supportsSavePicker: vi.fn(() => true),
     pickSaveFile: vi.fn(async () => handle),
     download: vi.fn(),
@@ -448,7 +455,7 @@ describe('project persistence', () => {
     await expect(controller.saveAs()).resolves.toMatchObject({ status: 'saved' })
 
     expect(deps.deleteRecoveryJournal)
-      .toHaveBeenCalledWith('recovery-journal-test')
+      .toHaveBeenCalledWith('recovery-journal-test', 'recovery-snapshot-test')
     expect(deps.rememberRecentProject).toHaveBeenCalledWith(expect.objectContaining({
       documentId: 'doc-save-test',
       projectName: 'My edit',
@@ -496,7 +503,7 @@ describe('project persistence', () => {
     await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
 
     expect(appendRecoverySnapshot).toHaveBeenCalledOnce()
-    expect(deps.deleteRecoveryJournal).toHaveBeenCalledWith('journal-b')
+    expect(deps.deleteRecoveryJournal).not.toHaveBeenCalled()
     await expect(savePromise).resolves.toMatchObject({ status: 'saved' })
 
     oldWrite.resolve()
@@ -505,7 +512,7 @@ describe('project persistence', () => {
     await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
 
     expect(appendRecoverySnapshot).toHaveBeenCalledOnce()
-    expect(deps.deleteRecoveryJournal).toHaveBeenCalledTimes(1)
+    expect(deps.deleteRecoveryJournal).not.toHaveBeenCalled()
     expect(useProjectSessionStore.getState()).toMatchObject({
       hasUnsavedChanges: false,
       lastRecoveryAt: null,
@@ -521,8 +528,7 @@ describe('project persistence', () => {
     await expect(controller.saveAs()).resolves.toMatchObject({ status: 'saved' })
     await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
 
-    expect(deps.deleteRecoveryJournal)
-      .toHaveBeenCalledWith('recovery-journal-test')
+    expect(deps.deleteRecoveryJournal).not.toHaveBeenCalled()
     expect(deps.appendRecoverySnapshot).not.toHaveBeenCalled()
     expect(useProjectSessionStore.getState()).toMatchObject({
       hasUnsavedChanges: false,
@@ -930,6 +936,149 @@ describe('project persistence', () => {
 })
 
 describe('multi-tab persistence', () => {
+  test('rechecks the reviewed snapshot only under the lock and forks when the journal has advanced', async () => {
+    const grant = deferred<void>()
+    const head = deferred<string>()
+    const deps = makeDeps(makeHandle(), {
+      tabs: {
+        tabId: 'reviewer',
+        locks: { request: async (name, _options, callback) => {
+          await grant.promise
+          await callback({ name, mode: 'exclusive' })
+        } },
+      },
+      latestRecoverySnapshotId: vi.fn(() => head.promise),
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({
+      fileName: null, persisted: false,
+      recoveryJournalId: 'shared', recoverySnapshotId: 'reviewed', recoveryCapturedAt: 100,
+    })
+    expect(deps.latestRecoverySnapshotId).not.toHaveBeenCalled()
+    grant.resolve()
+    await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    expect(deps.latestRecoverySnapshotId).toHaveBeenCalledExactlyOnceWith('shared')
+    expect(useProjectSessionStore.getState().recoveryOwnership).toBe('checking')
+    expect(deps.appendRecoverySnapshot).not.toHaveBeenCalled()
+    head.resolve('newer')
+    await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    expect(deps.appendRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ journalId: 'recovery-journal-test', expectedSnapshotId: null }),
+    )
+    await controller.save()
+    expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith(
+      'recovery-journal-test', 'recovery-snapshot-test',
+    )
+  })
+
+  test.each(['append', 'delete'])('forks when a recovery changes just before %s', async (action) => {
+    const deps = makeDeps(makeHandle(), {
+      latestRecoverySnapshotId: vi.fn(async () => 'reviewed'),
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({
+      fileName: null, persisted: false,
+      recoveryJournalId: 'shared', recoverySnapshotId: 'reviewed',
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    if (action === 'delete') {
+      vi.mocked(deps.deleteRecoveryJournal).mockRejectedValueOnce(new RecoveryChangedError())
+      await expect(controller.save()).resolves.toMatchObject({ status: 'saved' })
+      expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith('shared', 'reviewed')
+    } else {
+      vi.mocked(deps.appendRecoverySnapshot).mockRejectedValueOnce(new RecoveryChangedError())
+    }
+    useDocumentStore.getState().addTrack('video')
+    await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    if (action === 'append') {
+      expect(deps.appendRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ journalId: 'shared', expectedSnapshotId: 'reviewed' }),
+      )
+      await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    }
+    expect(deps.appendRecoverySnapshot).toHaveBeenLastCalledWith(
+      expect.objectContaining({ journalId: 'recovery-journal-test', expectedSnapshotId: null }),
+    )
+  })
+
+  test.each(['no APIs', 'channel only'])('isolates recovery and downloads both saves with %s', async (mode) => {
+    const handle = makeHandle()
+    const channel: Pick<BroadcastChannel, 'onmessage' | 'postMessage' | 'close'> = {
+      onmessage: null, postMessage: vi.fn(), close: vi.fn(),
+    }
+    const deps = makeDeps(handle, {
+      tabs: { tabId: 'no-locks', openChannel: mode === 'channel only' ? () => channel : undefined },
+    })
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({
+      fileName: 'Shared.myrelith', persisted: false,
+      recoveryJournalId: 'shared', recoverySnapshotId: 'shared-head', recoveryCapturedAt: 100,
+    })
+    if (mode === 'channel only') {
+      expect(channel.onmessage).toBeTypeOf('function')
+      channel.onmessage?.call(channel as BroadcastChannel, new MessageEvent('message', {
+        data: { tabId: 'peer', documentId: useDocumentStore.getState().project.id, type: 'claimed' },
+      }))
+    }
+    await vi.advanceTimersByTimeAsync(RECOVERY_SAVE_DELAY_MS)
+    expect(deps.appendRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ journalId: 'recovery-journal-test', expectedSnapshotId: null }),
+    )
+    await expect(controller.save()).resolves.toMatchObject({ status: 'downloaded', liveSaveEnabled: false })
+    await expect(controller.saveAs()).resolves.toMatchObject({ status: 'downloaded', liveSaveEnabled: false })
+    expect(deps.pickSaveFile).not.toHaveBeenCalled()
+    expect(handle.createWritable).not.toHaveBeenCalled()
+    expect(deps.deleteRecoveryJournal).not.toHaveBeenCalled()
+    expect(useProjectSessionStore.getState().hasUnsavedChanges).toBe(true)
+    await controller.discardRecovery()
+    expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith(
+      'recovery-journal-test', 'recovery-snapshot-test',
+    )
+  })
+
+  test('pagehide invalidates the file even when pageshow immediately wins the lock back', async () => {
+    const handle = makeHandle()
+    const deps = makeDeps(handle)
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({ fileName: null, persisted: false })
+    await controller.save()
+    useDocumentStore.getState().addTrack('video')
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    handle.writes.push('Newer edit from another tab')
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    useDocumentStore.getState().addTrack('audio')
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(handle.writes.at(-1)).toBe('Newer edit from another tab')
+    expect(useProjectSessionStore.getState()).toMatchObject({
+      recoveryOwnership: 'owned', liveSaveEnabled: false, hasUnsavedChanges: true,
+    })
+    await controller.save()
+    expect(deps.pickSaveFile).toHaveBeenCalledTimes(2)
+    expect(useProjectSessionStore.getState().liveSaveEnabled).toBe(true)
+  })
+
+  test('a save finishing while suspended cannot restore a stale grant', async () => {
+    const closing = deferred<void>()
+    const handle = makeHandle('Previous.myrelith', () => ({
+      write: async () => {}, close: () => closing.promise,
+    }))
+    const deps = makeDeps(handle)
+    controller = new ProjectPersistenceController(deps)
+    controller.startSession({ fileName: null, persisted: false })
+    const saving = controller.saveAs()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event('pagehide'))
+    closing.resolve()
+    await expect(saving).resolves.toEqual({ status: 'cancelled' })
+    window.dispatchEvent(new Event('pageshow'))
+    useDocumentStore.getState().addTrack('video')
+    await vi.advanceTimersByTimeAsync(LIVE_SAVE_DELAY_MS)
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+    expect(useProjectSessionStore.getState().liveSaveEnabled).toBe(false)
+  })
+
   test('a secondary session cannot append, discard, or adopt a file until a successful recheck', async () => {
     let available = false
     const handle = makeHandle()
@@ -947,7 +1096,7 @@ describe('multi-tab persistence', () => {
     controller = new ProjectPersistenceController(deps)
     controller.startSession({
       fileName: 'Shared.myrelith', persisted: false,
-      recoveryJournalId: 'primary-journal', recoveryCapturedAt: 123,
+      recoveryJournalId: 'primary-journal', recoverySnapshotId: 'primary-snapshot', recoveryCapturedAt: 123,
     })
     expect(useProjectSessionStore.getState().recoveryOwnership).toBe('checking')
     useDocumentStore.getState().addTrack('video')
@@ -982,7 +1131,7 @@ describe('multi-tab persistence', () => {
     )
     expect(handle.createWritable).not.toHaveBeenCalled()
     await controller.save()
-    expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith('recovery-journal-test')
+    expect(deps.deleteRecoveryJournal).toHaveBeenCalledExactlyOnceWith('recovery-journal-test', 'recovery-snapshot-test')
     expect(handle.createWritable).toHaveBeenCalledOnce()
   })
 

@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Clip, TimelineDoc, Track } from './schema'
 import {
   createChromaKeyEffect,
@@ -516,6 +516,8 @@ describe('effect parameter animation', () => {
   })
 
   test('keeps static text effects editable while rejecting text effect keyframes', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const text = mediaClip()
     text.text = defaultTextProps(4, 2)
     text.effects = [createMaskEffect('text-mask', 'ellipse')]
@@ -533,9 +535,14 @@ describe('effect parameter animation', () => {
       value: 0.3,
       easing: linear,
     })).toBe(edited)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] setEffectKeyframe rejected: keyframes are supported only on visual media clips',
+    )
   })
 
   test('rejects direct and multi-parameter key insertions beyond the document budget', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const capped = documentAtAnimationKeyframeBudget()
 
     expect(setEffectKeyframe(capped, 'clip-1', 'mask-a', 'x', {
@@ -557,6 +564,12 @@ describe('effect parameter animation', () => {
       15,
       { x: 0.25, y: 0.5 },
     )).toBe(capped)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] setEffectKeyframe rejected: document has reached the keyframe budget'],
+      ['[operations] setClipKeyframe rejected: document has reached the keyframe budget'],
+      ['[operations] updateClipVisualAtFrame rejected: animated edit would exceed the document keyframe budget'],
+      ['[operations] updateEffectParamsAtFrame rejected: animated edit would exceed the document keyframe budget'],
+    ])
   })
 
   test('allows effect-key replacement, movement, and removal at the document budget', () => {
@@ -578,6 +591,8 @@ describe('effect parameter animation', () => {
   })
 
   test('rejects clip insertion and split when cloned animation crosses the document budget', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const capped = documentAtAnimationKeyframeBudget()
     const incoming = mediaClip()
     incoming.id = 'clip-incoming'
@@ -601,6 +616,10 @@ describe('effect parameter animation', () => {
         0,
       ) ?? 0,
     )).toBe(PROJECT_FILE_LIMITS.maxTotalKeyframes)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] insertClip rejected: insert would exceed the document keyframe budget'],
+      ['[operations] splitClipAtFrame rejected: split would exceed the document keyframe budget'],
+    ])
   })
 
   test.each([
@@ -610,6 +629,8 @@ describe('effect parameter animation', () => {
   ] as const)(
     'rejects insert and split growth at the aggregate %s cap',
     (budget, maximum) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      onTestFinished(() => warn.mockRestore())
       const capped = documentAtAggregateEffectBudget(budget)
       const usage = documentEffectBudgetUsage(capped)
       expect(usage[budget]).toBe(maximum)
@@ -620,6 +641,10 @@ describe('effect parameter animation', () => {
       )
       expect(insertClip(capped, 'track-1', incoming)).toBe(capped)
       expect(splitClipAtFrame(capped, 'effect-budget-clip-0', 20)).toBe(capped)
+      expect(warn.mock.calls).toEqual([
+        [expect.stringContaining(`insertClip rejected: project exceeds ${maximum}`)],
+        [expect.stringContaining(`splitClipAtFrame rejected: project exceeds ${maximum}`)],
+      ])
     },
   )
 
@@ -637,6 +662,8 @@ describe('effect parameter animation', () => {
   })
 
   test('rejects reset before clearing tracks when merged defaults exceed descriptor bounds', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const clip = mediaClip()
     const mask = createMaskEffect('mask-reset-bounds', 'rectangle')
     const { path: _missingPath, ...paramsWithoutPath } = mask.params
@@ -660,9 +687,14 @@ describe('effect parameter animation', () => {
     expect(resetEffect(doc, clip.id, mask.id)).toBe(doc)
     expect(clipFrom(doc).animation?.effectTracks).toHaveLength(1)
     expect(clipFrom(doc).effects[0].params.path).toBeUndefined()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] resetEffect rejected: effect params exceed 256 entries',
+    )
   })
 
   test('rejects reset when a default path would cross the aggregate string budget', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const clip = mediaClip()
     const mask = createMaskEffect('mask-reset-strings', 'rectangle')
     Reflect.deleteProperty(mask.params, 'path')
@@ -692,5 +724,8 @@ describe('effect parameter animation', () => {
 
     expect(resetEffect(doc, clip.id, mask.id)).toBe(doc)
     expect(clipFrom(doc).effects[0].params.path).toBeUndefined()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] resetEffect rejected: project exceeds 10000000 effect-string characters in total',
+    )
   })
 })

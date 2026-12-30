@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from './projectFile'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { defaultClipAnimation } from './clipAnimation'
 import { defaultClipVisualSettings } from './clipInspector'
 import type { MotionTrackingPlan } from './motionTracking'
@@ -81,6 +81,8 @@ describe('motion tracking document operation', () => {
   })
 
   test('requires explicit replacement and preserves unrelated rotation/opacity tracks', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const existing = clip('target', {
       tracks: [
         { property: 'position-x', keyframes: [keyframe(0, 7)] },
@@ -99,17 +101,28 @@ describe('motion tracking document operation', () => {
     expect(replaced.doc.tracks[1]?.clips[0]?.animation?.tracks.map((item) => item.property)).toEqual([
       'position-x', 'position-y', 'scale-x', 'scale-y', 'rotation', 'opacity',
     ])
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[operations] applyMotionTracking rejected: existing Position or Scale animation requires explicit replacement confirmation',
+    )
   })
 
   test('rejects locked targets and mismatched point-only track sets', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const locked = doc(clip('target'), true)
     expect(applyMotionTrackingWithResult(locked, plan(), true).doc).toBe(locked)
     const initial = doc()
     expect(applyMotionTrackingWithResult(initial, { ...plan(false), includeScale: true }, true).doc)
       .toBe(initial)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] applyMotionTracking rejected: track target-track is locked'],
+      ['[operations] applyMotionTracking rejected: motion-tracking plan has an invalid track set'],
+    ])
   })
 
   test('rejects duplicate generated frames and document-budget growth without history-worthy changes', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     const initial = doc()
     const duplicate = plan(false)
     const duplicateTracks = duplicate.tracks.map((trackItem) => ({
@@ -144,5 +157,9 @@ describe('motion tracking document operation', () => {
     const crowded = doc()
     crowded.tracks[0]!.clips.push(filler)
     expect(applyMotionTrackingWithResult(crowded, plan(false), true).doc).toBe(crowded)
+    expect(warn.mock.calls).toEqual([
+      ['[operations] applyMotionTracking rejected: position-x: keyframe frames must be strictly increasing and unique'],
+      ['[operations] applyMotionTracking rejected: motion tracking would exceed the document keyframe budget'],
+    ])
   })
 })

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { stripVTControlCharacters } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
 const vitestPath = fileURLToPath(
@@ -44,7 +45,8 @@ async function main() {
     : process.env
   const vitest = await run(
     process.execPath,
-    [vitestPath, 'run', ...process.argv.slice(2)],
+    // Vitest's automatic agent reporter hides stderr from passing tests.
+    [vitestPath, 'run', '--reporter=default', ...process.argv.slice(2)],
     env,
   )
   if (vitest.startError) throw vitest.startError
@@ -55,7 +57,7 @@ async function main() {
     process.exitCode = vitest.code ?? 1
     return
   }
-  if (/(?:^|\r?\n)stderr\s*\|/m.test(vitest.stderr)) {
+  if (/(?:^|\r?\n)stderr\s*\|/m.test(stripVTControlCharacters(vitest.stderr))) {
     throw new Error(
       'Test console gate failed: a passing test emitted stderr. '
         + 'Assert and mock the expected diagnostic, or fix the unexpected warning.',

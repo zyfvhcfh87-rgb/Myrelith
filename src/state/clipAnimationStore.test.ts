@@ -1,5 +1,5 @@
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Clip, TimelineDoc } from '../domain/schema'
 import { defaultClipAnimation } from '../domain/clipAnimation'
 import {
@@ -101,6 +101,8 @@ describe('clip animation store history', () => {
   })
 
   test('rejected and idempotent edits do not pollute history', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
     commitDocumentEdit(setClipKeyframe, 'clip-1', 'opacity', {
       frame: 0,
       value: 2,
@@ -111,5 +113,9 @@ describe('clip animation store history', () => {
 
     expect(useDocumentStore.getState().past).toHaveLength(0)
     expect(animation()).toEqual({ tracks: [], effectTracks: [] })
+    expect(warn.mock.calls).toEqual([
+      ['[operations] setClipKeyframe rejected: invalid or over-budget keyframe'],
+      ['[operations] moveClipKeyframe rejected: source keyframe is missing or target frame is invalid'],
+    ])
   })
 })

@@ -440,7 +440,7 @@ describe('ProjectLaunch', () => {
     })
   })
 
-  test('derives the saved project canvas label from exact dimensions', () => {
+  test('derives the saved project canvas label from exact dimensions', async () => {
     useProjectSessionStore.setState({
       screen: 'resume',
       candidate: {
@@ -454,13 +454,13 @@ describe('ProjectLaunch', () => {
         assets: [],
       },
     })
-    render(<ProjectLaunch />)
+    await act(async () => { render(<ProjectLaunch />) })
 
     expect(screen.getByText('Vertical 9:16 · 1080 × 1920'))
       .toBeInTheDocument()
   })
 
-  test('names durable partial-track choices on the Resume screen', () => {
+  test('names durable partial-track choices on the Resume screen', async () => {
     useProjectSessionStore.setState({
       screen: 'resume',
       candidate: {
@@ -489,7 +489,7 @@ describe('ProjectLaunch', () => {
         ],
       },
     })
-    render(<ProjectLaunch />)
+    await act(async () => { render(<ProjectLaunch />) })
 
     expect(screen.getByText('video only')).toBeInTheDocument()
     expect(screen.getByText('audio only')).toBeInTheDocument()
@@ -647,7 +647,7 @@ describe('ProjectLaunch', () => {
     expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled()
   })
 
-  test('supporting browsers reconnect through the reusable-handle picker', () => {
+  test('supporting browsers reconnect through the reusable-handle picker', async () => {
     controller.canRememberProjectMedia.mockReturnValue(true)
     useProjectSessionStore.setState({
       screen: 'resume',
@@ -667,7 +667,7 @@ describe('ProjectLaunch', () => {
         }],
       },
     })
-    render(<ProjectLaunch />)
+    await act(async () => { render(<ProjectLaunch />) })
 
     fireEvent.click(screen.getByRole('button', { name: 'Relink & remember' }))
     expect(controller.chooseProjectMedia).toHaveBeenCalledOnce()
@@ -696,7 +696,7 @@ describe('ProjectLaunch', () => {
     expect(controller.openProjectFile).toHaveBeenCalledWith(project)
   })
 
-  test('labels collected archives complete or incomplete without claiming a partial copy is finished', () => {
+  test('labels collected archives complete or incomplete without claiming a partial copy is finished', async () => {
     useProjectSessionStore.setState({
       screen: 'resume',
       candidate: {
@@ -716,10 +716,10 @@ describe('ProjectLaunch', () => {
         }],
       },
     })
-    const { rerender } = render(<ProjectLaunch />)
+    await act(async () => { render(<ProjectLaunch />) })
     expect(screen.getByText('Collected archive')).toBeInTheDocument()
 
-    useProjectSessionStore.setState({
+    act(() => useProjectSessionStore.setState({
       screen: 'resume',
       candidate: {
         origin: 'collected-archive',
@@ -737,8 +737,7 @@ describe('ProjectLaunch', () => {
           status: 'missing',
         }],
       },
-    })
-    rerender(<ProjectLaunch />)
+    }))
     expect(screen.getByText('Incomplete archive')).toBeInTheDocument()
     expect(screen.queryByText('Collected archive')).not.toBeInTheDocument()
   })

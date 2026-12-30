@@ -43,6 +43,7 @@ beforeEach(() => {
     ...INITIAL_PROJECT_SESSION_STATE,
     screen: 'editor',
     activeProjectName: 'Toolbar edit',
+    recoveryOwnership: 'owned',
     hasUnsavedChanges: true,
   })
 })
@@ -94,6 +95,20 @@ describe('Toolbar project persistence', () => {
     expect(screen.getByText('Opened · Save downloads a copy')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(/Download .*copy.*won’t be saved in place/)
     expect(projectAction('Save As')).toHaveAccessibleDescription(/Download .*copy.*won’t be saved in place/)
+  })
+
+  test('conflicted tabs explain both downloads even with the file picker available', () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn())
+    useProjectSessionStore.setState({
+      recoveryOwnership: 'conflict',
+      hasUnsavedChanges: false,
+      activeProjectFileName: 'Other tab.myrelith',
+    })
+    render(<Toolbar />)
+    expect(screen.getByText('Opened · Save downloads a copy')).toBeVisible()
+    const hint = /Another tab.*Download a separate .myrelith copy/
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(hint)
+    expect(projectAction('Save As')).toHaveAccessibleDescription(hint)
   })
 
   test('shows project state and routes Save, Save As, and Export', async () => {
