@@ -313,6 +313,22 @@ describe('Inspector', () => {
     ])
   })
 
+  test('switching clips clears ramp feedback and keeps the Timing controls open on the same tab', () => {
+    transport().setSelectedClip('clipA')
+    transport().setPlayheadFrame(40)
+    render(<Inspector />)
+    openTiming()
+    fireEvent.click(screen.getByRole('button', { name: 'Add boundary at playhead' }))
+    expect(screen.getByText(/Speed point at frame 40 updated/)).toBeVisible()
+    act(() => {
+      transport().setSelectedClip('clipB')
+      transport().setPlayheadFrame(105)
+    })
+    expect(screen.getByRole('tab', { name: 'Video' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(/Playhead: clip frame 5\./)).toBeVisible()
+    expect(screen.queryByText(/Speed point at frame 40 updated/)).toBeNull()
+  })
+
   test('authors an accessible bounded ramp and freeze with exact undo', async () => {
     const user = userEvent.setup()
     act(() => {

@@ -24,13 +24,15 @@ const sheets = files.map((file) => ({ file, css: readCss(file) }))
 const root = declarations(readCss(tokens).match(/:root\s*\{([^}]*)\}/)?.[1] ?? '')
 
 describe('Soft Studio CSS tokens', () => {
-  test('the launcher and lazy editor start with the shared palette', () => {
-    expect(readCss(join(styles, 'project-launch.css')).trimStart()).toMatch(
-      /^@import\s+['"]\.\/tokens\.css['"]/,
-    )
-    expect(readCss(join('src', 'app', 'layout.css')).trimStart()).toMatch(
-      /^@import\s+['"]\.\/styles\/tokens\.css['"]/,
-    )
+  test('the common entry owns the palette once, before the launcher and lazy editor', () => {
+    const entry = readFileSync(join('src', 'main.tsx'), 'utf8')
+    expect(entry.match(/import ['"]\.\/app\/styles\/tokens\.css['"]/g)).toHaveLength(1)
+    expect(entry.indexOf('tokens.css')).toBeLessThan(entry.indexOf('import App'))
+    expect(entry).not.toContain('layout.css')
+    for (const file of [...files, join('src', 'app', 'launcher.css'), join('src', 'app', 'layout.css')]) {
+      expect(readCss(file), file).not.toContain('tokens.css')
+    }
+    expect(readFileSync(join('src', 'app', 'EditorShell.tsx'), 'utf8')).toContain("import './layout.css'")
     const required = [
       'bg-app', 'bg-canvas', 'bg-surface', 'bg-surface-alt', 'bg-elevated', 'bg-input',
       'bg-control', 'bg-control-hover', 'bg-control-active',

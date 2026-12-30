@@ -25,6 +25,7 @@ import { useDocumentStore } from '../state/documentStore'
 import { useMediaStore } from '../state/mediaStore'
 import { useTransportStore } from '../state/transportStore'
 import { useAudioMeterStore } from '../state/audioMeterStore'
+import { executeEditorCommand } from './editorCommands'
 import { mediaResourceAdmission } from './mediaResourceAdmission'
 import {
   armVoiceoverTransport,
@@ -651,6 +652,20 @@ describe('live audio integration', () => {
     fake.clock.currentTime = 1_000
     fake.pump()
     expect(transport().playheadFrame).toBe(0)
+  })
+
+  test('a direct playhead jump during audio priming retires the stale anchor', async () => {
+    useDocumentStore.getState().setDoc(makeAudibleDoc())
+    const prime = deferred<TimelineAudioPlaybackSession>()
+    const session = makeAudioSession(0)
+    fake.startAudio.mockReturnValueOnce(prime.promise)
+    play()
+    transport().setPlayheadFrame(32)
+    prime.resolve(session)
+    await vi.waitFor(() => expect(session.stop).toHaveBeenCalledOnce())
+    expect(fake.startAudio.mock.calls[0][4].signal?.aborted).toBe(true)
+    expect(transport()).toMatchObject({ isPlaying: false, playheadFrame: 32 })
+    expect(fake.pendingCount()).toBe(0)
   })
 
   test('an audio-plan change replaces a pending prime without reviving it', async () => {
@@ -1737,6 +1752,47 @@ describe('Program shuttle and loop', () => {
     fake.clock.currentTime += 5
     fake.pump()
     expect(transport().isPlaying).toBe(false)
+  })
+
+  test('shortening a playing sequence clamps loop Out and keeps the valid In frame', () => {
+    useDocumentStore.getState().setDoc(makeDoc(260))
+    useTransportStore.setState({ loopPlayback: true, timelineInFrame: 10, timelineOutExclusive: 225 })
+    play()
+    useDocumentStore.getState().setDoc(makeDoc(160))
+    fake.clock.currentTime = 149 / 30
+    fake.pump()
+    expect(transport().playheadFrame).toBe(159)
+    fake.clock.currentTime = 150 / 30
+    fake.pump()
+    expect(transport()).toMatchObject({ isPlaying: true, playheadFrame: 10 })
+  })
+
+  test.each(['marker.next', 'marker.previous'] as const)('%s cancels the loop clock before seeking outside it', command => {
+    const markerFrame = command === 'marker.next' ? 100 : 2
+    transport().setPlayheadFrame(markerFrame)
+    executeEditorCommand('marker.add')
+    transport().setSelectedMarker(null)
+    useTransportStore.setState({ loopPlayback: true, timelineInFrame: 10, timelineOutExclusive: 11 })
+    play()
+    expect(transport()).toMatchObject({ isPlaying: true, playheadFrame: 10 })
+    expect(executeEditorCommand(command).executed).toBe(true)
+    expect(fake.pendingCount()).toBe(0)
+    fake.clock.currentTime = 1
+    fake.pump()
+    expect(transport()).toMatchObject({ isPlaying: false, playheadFrame: markerFrame })
+  })
+
+  test('a direct ruler seek takes over a running loop without cancelling ordinary clock ticks', () => {
+    useTransportStore.setState({ loopPlayback: true, timelineInFrame: 10, timelineOutExclusive: 40 })
+    play()
+    fake.clock.currentTime = 0.5
+    fake.pump()
+    expect(transport()).toMatchObject({ isPlaying: true, playheadFrame: 25 })
+    transport().setPlayheadFrame(100)
+    fake.clock.currentTime = 1
+    fake.pump()
+    expect(transport()).toMatchObject({ isPlaying: false, playheadFrame: 100 })
+    expect(fake.pendingCount()).toBe(0)
   })
 
   test('audible loops share one session and anchor even after missed cycles', async () => {

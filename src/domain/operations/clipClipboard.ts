@@ -214,36 +214,60 @@ export function duplicateClips(
   return copy ? pasteClips(project, sequenceId, copy, copy.endFrame, factory) : null
 }
 
+function rippleShift(removed: Clip[]) {
+  const shifts = [0]
+  for (const clip of removed) shifts.push(shifts[shifts.length - 1] + clip.timelineRange.durationFrames)
+  return (frame: number) => {
+    let low = 0
+    let high = removed.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (rangeEnd(removed[mid].timelineRange) <= frame) low = mid + 1
+      else high = mid
+    }
+    return shifts[low]
+  }
+}
+
 /** Remove the complete link closure, subtracting each removed span exactly once. */
 export function deleteClips(doc: TimelineDoc, ids: readonly ClipId[], ripple = false): TimelineDoc {
   const selected = selection(doc, ids)
   if (!selected) return doc
-  const tracks = doc.tracks.slice()
-  for (const [index, track] of tracks.entries()) {
+  const plans = new Map<Track, (frame: number) => number>()
+  const groupShifts = new Map<string, number>()
+  for (const track of doc.tracks) {
     const removed = track.clips.filter(clip => selected.has(clip.id)).sort(byStart)
-    if (!removed.length) continue
-    if (track.locked) return doc
-    const shifts = [0]
-    for (const clip of removed) shifts.push(shifts[shifts.length - 1] + clip.timelineRange.durationFrames)
-    function shift<T extends Pick<Clip, 'timelineRange'>>(item: T): T {
-      if (!ripple) return item
-      let low = 0
-      let high = removed.length
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2)
-        if (rangeEnd(removed[mid].timelineRange) <= item.timelineRange.startFrame) low = mid + 1
-        else high = mid
+    if (removed.length && track.locked) return doc
+    const displacement = ripple && removed.length ? rippleShift(removed) : () => 0
+    if (removed.length) plans.set(track, displacement)
+    if (!ripple) continue
+    // An untouched lane contributes zero, even when its partner moves elsewhere.
+    for (const items of [track.clips, track.sequenceInstances ?? [], track.multicamInstances ?? []]) {
+      for (const item of items) {
+        const group = item.linkGroupId
+        if (!group || selected.has(item.id)) continue
+        const delta = displacement(item.timelineRange.startFrame)
+        const previous = groupShifts.get(group)
+        if (previous !== undefined && previous !== delta) return doc
+        groupShifts.set(group, delta)
       }
-      return low === 0 ? item : { ...item, timelineRange: {
-        ...item.timelineRange, startFrame: item.timelineRange.startFrame - shifts[low],
+    }
+  }
+  const tracks = doc.tracks.map(track => {
+    const displacement = plans.get(track)
+    if (!displacement) return track
+    const shift = <T extends Pick<Clip, 'timelineRange'>>(item: T): T => {
+      const delta = displacement(item.timelineRange.startFrame)
+      return delta === 0 ? item : { ...item, timelineRange: {
+        ...item.timelineRange, startFrame: item.timelineRange.startFrame - delta,
       } }
     }
-    tracks[index] = reconcileTransitions(track, {
+    return reconcileTransitions(track, {
       ...track, clips: track.clips.filter(clip => !selected.has(clip.id)).map(shift),
       ...(track.adjustments && { adjustments: track.adjustments.map(shift) }),
       ...(track.sequenceInstances && { sequenceInstances: track.sequenceInstances.map(shift) }),
       ...(track.multicamInstances && { multicamInstances: track.multicamInstances.map(shift) }),
     })
-  }
+  })
   return { ...doc, tracks }
 }

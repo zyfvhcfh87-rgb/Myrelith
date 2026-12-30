@@ -40,7 +40,7 @@ import {
 import { saveActiveProject, saveActiveProjectAs } from './projectPersistenceController'
 import { copySelectedClips, placeClips } from './clipClipboardController'
 import { usePreferencesStore } from '../state/preferencesStore'
-import { pause, stepFrame, stepProgramShuttle, togglePlayback } from './transportController'
+import { pause, seekToFrame, stepFrame, stepProgramShuttle, togglePlayback } from './transportController'
 import {
   executeFocusedClearIn,
   executeFocusedClearOut,
@@ -223,12 +223,12 @@ export const EDITOR_COMMAND_DEFINITIONS: readonly EditorCommandDefinition[] = [
   },
   {
     id: 'transport.previous-edit-point', category: 'Transport', label: 'Previous edit point',
-    description: 'Jump to the preceding clip boundary.', keywords: [],
+    description: 'Jump to the preceding timeline item boundary.', keywords: [],
     shortcut: { label: '↑', ariaKeyShortcuts: 'ArrowUp' },
   },
   {
     id: 'transport.next-edit-point', category: 'Transport', label: 'Next edit point',
-    description: 'Jump to the following clip boundary.', keywords: [],
+    description: 'Jump to the following timeline item boundary.', keywords: [],
     shortcut: { label: '↓', ariaKeyShortcuts: 'ArrowDown' },
   },
   {
@@ -236,12 +236,12 @@ export const EDITOR_COMMAND_DEFINITIONS: readonly EditorCommandDefinition[] = [
     description: 'Repeat the timeline range between marks or the entire sequence.', keywords: [],
   },
   {
-    id: 'transport.jump-start', category: 'Transport', label: 'Jump to timeline start',
-    description: 'Pause and seek to the first timeline frame.', keywords: [],
+    id: 'transport.jump-start', category: 'Transport', label: 'Jump to Program start',
+    description: 'Pause and seek to the first timeline frame.', keywords: ['timeline'],
   },
   {
-    id: 'transport.jump-end', category: 'Transport', label: 'Jump to timeline end',
-    description: 'Pause and seek to the last timeline frame.', keywords: [],
+    id: 'transport.jump-end', category: 'Transport', label: 'Jump to Program end',
+    description: 'Pause and seek to the last timeline frame.', keywords: ['timeline'],
   },
   {
     id: 'transport.shuttle-j', category: 'Transport', label: 'Program shuttle reverse',
@@ -768,14 +768,8 @@ function definitionFor(id: EditorCommandId): EditorCommandDefinition {
 export function resolveEditorCommand(id: EditorCommandId): ResolvedEditorCommand {
   const definition = definitionFor(id)
   const disabledReason = commandDisabledReason(id)
-  let shortcut = definition.shortcut
-  if (!sourceFocused()) {
-    if (PROGRAM_COMMANDS[id]) shortcut = undefined
-    else {
-      const source = EDITOR_SHORTCUT_BINDINGS.find(binding => PROGRAM_COMMANDS[binding.commandId] === id)
-      if (source) shortcut = shortcutForCommand(source.commandId)
-    }
-  }
+  const shortcut = sourceFocused() ? definition.shortcut
+    : PROGRAM_COMMANDS[id] ? undefined : shortcutForCommand(id)
   return { ...definition, shortcut, enabled: disabledReason === null, disabledReason }
 }
 
@@ -869,7 +863,7 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
         transport.selectedMarkerId,
       )!
       transport.setSelectedMarker(marker.id)
-      transport.setPlayheadFrame(marker.frame)
+      seekToFrame(marker.frame)
       break
     }
     case 'marker.next': {
@@ -879,7 +873,7 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
         transport.selectedMarkerId,
       )!
       transport.setSelectedMarker(marker.id)
-      transport.setPlayheadFrame(marker.frame)
+      seekToFrame(marker.frame)
       break
     }
     case 'marker.edit':
@@ -909,21 +903,23 @@ export function executeEditorCommand(id: EditorCommandId): EditorCommandExecutio
       break
     case 'transport.jump-start':
     case 'transport.jump-end':
-      pause()
-      transport.setPlayheadFrame(id === 'transport.jump-start' ? 0 : Math.max(0, docDurationFrames(document.doc) - 1))
+      seekToFrame(id === 'transport.jump-start' ? 0 : Math.max(0, docDurationFrames(document.doc) - 1))
       break
     case 'transport.previous-edit-point':
     case 'transport.next-edit-point': {
       const forward = id === 'transport.next-edit-point'
       let target = forward ? Infinity : -Infinity
-      for (const track of document.doc.tracks) for (const { timelineRange } of track.clips) {
-        for (const frame of [timelineRange.startFrame, rangeEnd(timelineRange)]) {
-          if (forward ? frame > transport.playheadFrame && frame < target
-            : frame < transport.playheadFrame && frame > target) target = frame
+      for (const track of document.doc.tracks) {
+        const lanes = [track.clips, track.sequenceInstances, track.multicamInstances, track.adjustments]
+        for (const lane of lanes) for (const { timelineRange } of lane ?? []) {
+          for (const frame of [timelineRange.startFrame, rangeEnd(timelineRange)]) {
+            if (forward ? frame > transport.playheadFrame && frame < target
+              : frame < transport.playheadFrame && frame > target) target = frame
+          }
         }
       }
-      pause()
-      if (Number.isFinite(target)) transport.setPlayheadFrame(target)
+      if (Number.isFinite(target)) seekToFrame(target)
+      else pause()
       break
     }
     case 'transport.step-back-5':
@@ -1014,6 +1010,8 @@ export function shortcutBindingSignature(binding: EditorShortcutBinding): string
   return `${binding.primary ? 'primary' : 'bare'}:${shift}:${binding.key}`
 }
 
+/** Static reference includes both monitor contexts. The palette resolves only the focused one. */
 export function shortcutForCommand(id: EditorCommandId): EditorCommandShortcut | undefined {
-  return definitionFor(id).shortcut
+  const shared = EDITOR_SHORTCUT_BINDINGS.find(binding => PROGRAM_COMMANDS[binding.commandId] === id)
+  return definitionFor(shared?.commandId ?? id).shortcut
 }

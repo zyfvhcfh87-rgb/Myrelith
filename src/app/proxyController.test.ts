@@ -84,8 +84,9 @@ class ControllerStorage extends ProxyStorage {
 
   override async readManifest(): Promise<ProxyCacheManifest> {
     this.readCount++
+    const entries = [...this.entries]
     if (this.readGate) await this.readGate.promise
-    return { schemaVersion: PROXY_CACHE_SCHEMA_VERSION, entries: [...this.entries] }
+    return { schemaVersion: PROXY_CACHE_SCHEMA_VERSION, entries }
   }
 
   override async estimate(): Promise<ProxyStorageEstimate> {
@@ -221,6 +222,33 @@ describe('proxy controller lifecycle and cache quiescing', () => {
       expect(useProxyStore.getState().assets.get('asset-1')?.phase).toBe('ready')
     })
     await releaseReopen()
+  })
+
+  test.each(['clear', 'remove'])('a delayed initial manifest cannot restore a proxy after %s', async operation => {
+    const storage = new ControllerStorage()
+    const release = await initProxyController(deps(storage))
+    await connectAndWaitAvailable()
+    expect(requestProxyGeneration('asset-1')).toBe(true)
+    await waitForProxyIdle()
+    expect(storage.entries).toHaveLength(1)
+    useMediaStore.getState().disconnectAsset('asset-1')
+    await release()
+
+    storage.readGate = deferred<void>()
+    const reopening = initProxyController(deps(storage))
+    expect(storage.readCount).toBe(2)
+    try {
+      if (operation === 'clear') await clearAllProxies()
+      else await removeProxy('asset-1')
+      expect(storage.entries).toEqual([])
+    } finally { storage.readGate.resolve() }
+    const releaseReopened = await reopening
+    expect(useProxyStore.getState().assets.get('asset-1')).toMatchObject({ phase: 'unavailable', entry: null })
+    expect(useProxyStore.getState().storage).toMatchObject({ itemCount: 0, cacheBytes: 0 })
+    // The superseded read must not skip the lifecycle subscription.
+    useMediaStore.getState().clearAssets()
+    expect(useProxyStore.getState().assets.has('asset-1')).toBe(false)
+    await releaseReopened()
   })
 
   test('keeps a newer async initialization lease alive after an older mount releases', async () => {

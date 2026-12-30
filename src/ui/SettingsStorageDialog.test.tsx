@@ -44,7 +44,7 @@ test('supports tab navigation, Escape, focus return and synchronized shortcut la
   const panel = screen.getByRole('tabpanel', { name: 'Shortcuts' })
   const commands = EDITOR_COMMAND_DEFINITIONS.filter(command => command.shortcut)
   expect([...panel.querySelectorAll('kbd')].map(key => key.textContent).sort())
-    .toEqual(commands.map(command => command.shortcut!.label).sort())
+    .toEqual([...commands.map(command => command.shortcut!.label), 'J', 'K', 'L', 'Home', 'End'].sort())
   const search = screen.getByRole('searchbox')
   fireEvent.change(search, { target: { value: 'UnDo' } })
   expect(within(screen.getByRole('region', { name: 'History' })).getByText('Undo')).toBeVisible()
@@ -55,6 +55,19 @@ test('supports tab navigation, Escape, focus return and synchronized shortcut la
   expect(close).toHaveBeenCalledOnce()
   view.rerender(<button>Opener</button>)
   expect(opener).toHaveFocus()
+})
+
+test.each(['Program', 'Source'])('finds all five %s monitor shortcuts regardless of current focus', monitor => {
+  openSettings()
+  fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }))
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: monitor } })
+  for (const [label, key] of [
+    [`${monitor} shuttle reverse`, 'J'], [`${monitor} shuttle pause`, 'K'], [`${monitor} shuttle forward`, 'L'],
+    [`Jump to ${monitor} start`, 'Home'], [`Jump to ${monitor} end`, 'End'],
+  ]) {
+    const row = screen.getByText(label, { exact: false }).parentElement!
+    expect(row.querySelector('kbd')).toHaveTextContent(key)
+  }
 })
 
 test('updates preferences, rejects invalid input, and keeps installation and update actions explicit', async () => {
