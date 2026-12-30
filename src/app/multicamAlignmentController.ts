@@ -62,7 +62,7 @@ export class MulticamAlignmentController {
   constructor(deps: MulticamAlignmentControllerDeps = { audio: new AudioAlignmentService(), timecode: readMulticamTimecode, blob: readAlignmentBlob }) {
     this.deps = deps
     this.unsubscribe = [useDocumentStore.subscribe(() => this.reconcile()), useMediaStore.subscribe(() => this.reconcile()),
-      registerDerivedDataOwner(() => this.cancel())]
+      registerDerivedDataOwner(() => this.cancel(), 'analysis')]
   }
   private current(session: Session): boolean {
     const state = useDocumentStore.getState()

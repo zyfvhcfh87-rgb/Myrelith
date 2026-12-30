@@ -87,6 +87,19 @@ beforeEach(() => {
 })
 
 describe('Preview', () => {
+  test('tabbing into either Program control takes keyboard shortcuts back from Source', async () => {
+    const user = userEvent.setup()
+    useTransportStore.getState().setFocusedMonitor('source')
+    render(<Preview />)
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Scopes' })).toHaveFocus()
+    expect(useTransportStore.getState().focusedMonitor).toBe('program')
+    act(() => useTransportStore.getState().setFocusedMonitor('source'))
+    await user.tab()
+    expect(screen.getByRole('combobox', { name: 'Preview quality' })).toHaveFocus()
+    expect(useTransportStore.getState().focusedMonitor).toBe('program')
+  })
+
   test('docks mask controls outside the canvas without remounting the transferred canvas', () => {
     const doc = structuredClone(useDocumentStore.getState().doc), clip = attributeClip('mask-clip')
     clip.effects = [createMaskEffect('mask', 'rectangle')]; doc.tracks[0].clips = [clip]

@@ -1,3 +1,4 @@
+import { createAdjustmentItem } from '../domain/adjustmentItems'
 import { CURRENT_TIMELINE_SCHEMA_VERSION } from '../domain/projectFile'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Clip, TimelineDoc, Track } from '../domain/schema'
@@ -229,6 +230,29 @@ describe('editor command catalog', () => {
 
     expect(executeEditorCommand('marker.delete').executed).toBe(true)
     expect(useDocumentStore.getState().doc.markers).toHaveLength(1)
+  })
+
+  test('navigates both edges of sequences, multicam, adjustments and clips in both directions', () => {
+    const lane = track('V1', [clip('ending', 100, 10)])
+    lane.sequenceInstances = [{
+      kind: 'sequence', id: 'sequence', sequenceId: 'child', name: 'Child', sourceStartFrame: 0,
+      timelineRange: { startFrame: 20, durationFrames: 10 },
+    }]
+    lane.multicamInstances = [{
+      kind: 'multicam', id: 'multicam', multicamId: 'cameras', name: 'Cameras', sourceStartFrame: 0,
+      timelineRange: { startFrame: 40, durationFrames: 10 },
+    }]
+    lane.adjustments = [createAdjustmentItem(60, 10)]
+    useDocumentStore.getState().setDoc(documentFixture([lane]))
+    const boundaries = [20, 30, 40, 50, 60, 70, 100, 110]
+    for (const frame of boundaries) {
+      executeEditorCommand('transport.next-edit-point')
+      expect(useTransportStore.getState().playheadFrame).toBe(frame)
+    }
+    for (const frame of boundaries.slice(0, -1).reverse()) {
+      executeEditorCommand('transport.previous-edit-point')
+      expect(useTransportStore.getState().playheadFrame).toBe(frame)
+    }
   })
 
   test('linked edits explain locked partner blockers without invoking a rejected operation', () => {

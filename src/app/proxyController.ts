@@ -93,6 +93,8 @@ interface ControllerState {
   unsubscribeMedia: (() => void) | null
   nextGeneration: number
   lifecycleGeneration: number
+  manifestGeneration: number
+  lastClearGeneration: number
   initialized: boolean
   quiescingAssets: Set<string>
   clearing: boolean
@@ -110,6 +112,8 @@ const state: ControllerState = {
   unsubscribeMedia: null,
   nextGeneration: 0,
   lifecycleGeneration: 0,
+  manifestGeneration: 0,
+  lastClearGeneration: 0,
   initialized: false,
   quiescingAssets: new Set(),
   clearing: false,
@@ -243,16 +247,17 @@ function entryFreshForDescriptor(
 }
 
 async function refreshStorageState(lifecycleGeneration = state.lifecycleGeneration): Promise<void> {
+  const generation = state.manifestGeneration
   try {
     const estimate = await state.deps.storage.estimate()
-    if (state.lifecycleGeneration !== lifecycleGeneration) return
+    if (state.lifecycleGeneration !== lifecycleGeneration || generation !== state.manifestGeneration) return
     useProxyStore.getState().setStorage({
       supported: true,
       ...estimate,
       error: null,
     })
   } catch (cause) {
-    if (state.lifecycleGeneration !== lifecycleGeneration) return
+    if (state.lifecycleGeneration !== lifecycleGeneration || generation !== state.manifestGeneration) return
     useProxyStore.getState().setStorage({
       supported: false,
       cacheBytes: 0,
@@ -643,14 +648,24 @@ async function initializeProxyController(deps: ProxyControllerDeps): Promise<voi
     budget: { maxConcurrentJobs: 1, maxDecoderSlots: 1 },
   })
   try {
-    const manifest = await deps.storage.readManifest()
-    if (state.lifecycleGeneration !== lifecycleGeneration) return
-    state.entries = new Map(manifest.entries.flatMap((entry) => (
+    // A clear invalidates the whole snapshot. After a single removal, reread
+    // to preserve other assets. Publish synchronously with the generation check.
+    let entries: readonly ProxyCacheEntry[] = []
+    while (true) {
+      const generation = state.manifestGeneration
+      const manifest = await deps.storage.readManifest()
+      if (state.lifecycleGeneration !== lifecycleGeneration) return
+      if (generation < state.lastClearGeneration) break
+      if (generation !== state.manifestGeneration) continue
+      entries = manifest.entries
+      break
+    }
+    state.entries = new Map(entries.flatMap((entry) => (
       entry.projectBindingId
         ? [[entryKey(entry.projectBindingId, entry.assetId), entry] as const]
         : []
     )))
-    state.unownedEntries = new Map(manifest.entries.flatMap((entry) => (
+    state.unownedEntries = new Map(entries.flatMap((entry) => (
       entry.projectBindingId === null
         ? [[entry.assetId, entry] as const]
         : []
@@ -813,6 +828,7 @@ export async function removeProxy(assetId: string): Promise<void> {
     try {
       await scheduler?.whenIdle()
       await state.deps.storage.removeAsset(projectBindingId, assetId)
+      state.manifestGeneration++
       state.entries.delete(entryKey(projectBindingId, assetId))
       state.previewTokens.delete(entryKey(projectBindingId, assetId))
     } finally {
@@ -844,6 +860,7 @@ export async function clearAllProxies(): Promise<void> {
     try {
       await scheduler?.whenIdle()
       await state.deps.storage.clear()
+      state.lastClearGeneration = ++state.manifestGeneration
       state.entries.clear()
       state.unownedEntries.clear()
       state.previewTokens.clear()

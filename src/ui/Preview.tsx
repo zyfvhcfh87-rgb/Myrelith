@@ -138,6 +138,7 @@ export default function Preview() {
       className="preview-panel"
       ref={panelRef}
       onPointerDown={focusProgramMonitor}
+      onFocus={focusProgramMonitor}
     >
       <button
         type="button"

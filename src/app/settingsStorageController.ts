@@ -1,4 +1,5 @@
 import { parseCustomExportPreset, parseRenderJob, type RenderLibrary } from '../domain/renderJobs'
+import { registerDerivedDataOwner, withDerivedDataOwnersDrained } from './derivedDataOwners'
 import { requestConfirm } from './confirmDialogController'
 import { createDisposableStorageController, derivedStorageProviders } from './localDerivedStorage'
 import { localProjectStorage, supportsLocalProjectFiles } from './localProjectStorage'
@@ -98,8 +99,22 @@ export async function clearSettingsStorage(kind: CleanupKind): Promise<boolean> 
     title: label + '?',
     confirmLabel: label,
     tone: 'danger',
-    message: cleanupMessages[kind] + ' Active analysis may stop. Projects, recovery copies, recordings and original media will stay untouched.',
+    message: cleanupMessages[kind]
+      + (kind === 'speech' ? ' Active transcription will stop.' : ' Active analysis may stop.')
+      + ' Projects, recovery copies, recordings and original media will stay untouched.',
   })) return false
+  if (kind === 'speech') {
+    // The caption editor registers for full disposable cleanup while mounted.
+    // Bind its lazy singleton to this narrower request without loading the editor UI.
+    const unregister = registerDerivedDataOwner(async () => {
+      const { captionTranscription } = await import('./captionTranscriptionController')
+      await captionTranscription.cancel('Clearing the local speech model')
+    }, 'speech')
+    try {
+      await withDerivedDataOwnersDrained(editorProviders.speech.clear, 'speech')
+    } finally { unregister() }
+    return true
+  }
   const providers = kind === 'all' ? Object.values(editorProviders) : [editorProviders[kind]]
   await createDisposableStorageController(providers).clear()
   return true

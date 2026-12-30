@@ -1050,9 +1050,9 @@ describe('linked clip gestures (A/V pairs)', () => {
 })
 
 describe('audio fade handles', () => {
-  function audioLane(locked = false) {
-    const audio = makeClip('sound', 20, 50)
-    audio.audio = { enabled: true, balance: 0, fadeInFrames: 5, fadeOutFrames: 10 }
+  function audioLane(locked = false, duration = 50, fadeInFrames = 5, fadeOutFrames = 10) {
+    const audio = makeClip('sound', 20, duration)
+    audio.audio = { enabled: true, balance: 0, fadeInFrames, fadeOutFrames }
     const lane = { ...makeTrack('A1', [audio], 'audio'), locked }
     doc().setDoc({ ...makeDoc(), tracks: [lane] })
     transport().setTool('select')
@@ -1079,6 +1079,30 @@ describe('audio fade handles', () => {
     expect(doc().past).toHaveLength(1)
     act(() => doc().undo())
     expect(doc().doc).toBe(before)
+  })
+
+  test.each([
+    ['fade-in', -2, 20, 40], ['fade-out', 2, 50, 10],
+  ] as const)('clicking or returning %s to its origin preserves overlapping fades', (mode, dx, fadeInFrames, fadeOutFrames) => {
+    const clip = audioLane(false, 60, 50, 40)
+    const handle = screen.getByTestId(`clip-sound-${mode}`)
+    const before = doc()
+    const commit = vi.fn()
+    const unsubscribe = useDocumentStore.subscribe(commit)
+    try {
+      for (const move of [false, true]) {
+        fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100 })
+        if (move) fireEvent.pointerMove(clip, { pointerId: 3, clientX: 150 })
+        fireEvent.pointerUp(clip, { pointerId: 3, clientX: 100 })
+      }
+      expect(commit).not.toHaveBeenCalled()
+      expect(doc()).toBe(before)
+      expect(doc().past).toHaveLength(0)
+      fireEvent.pointerDown(handle, { pointerId: 4, clientX: 100 })
+      fireEvent.pointerUp(clip, { pointerId: 4, clientX: 100 + dx })
+      expect(doc().doc.tracks[0].clips[0].audio).toMatchObject({ fadeInFrames, fadeOutFrames })
+      expect(doc().past).toHaveLength(1)
+    } finally { unsubscribe() }
   })
 
   test('cancel and stale release discard drafts, locked lanes and other tools have no handles', () => {

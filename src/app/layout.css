@@ -5,7 +5,6 @@
  * remaining original cascade order without changing specificity.
  */
 
-@import './styles/tokens.css';
 @import './styles/editor-shell.css';
 @import './styles/timeline-transport.css';
 @import './styles/preview.css';

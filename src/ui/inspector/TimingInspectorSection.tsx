@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { seekToFrame } from '../../app/transportController'
 import type {
   Clip,
   SourceTimeSpeedEasing,
@@ -223,9 +224,7 @@ function SpeedRampEditor({
                   aria-pressed={selected?.frame === point.frame}
                   onClick={() => {
                     setSelectedFrame(point.frame)
-                    useTransportStore.getState().setPlayheadFrame(
-                      clip.timelineRange.startFrame + point.frame,
-                    )
+                    seekToFrame(clip.timelineRange.startFrame + point.frame)
                   }}
                 >
                   Frame {point.frame}: {sourceTimeSpeedRatePercent(point.rate)}%
@@ -508,7 +507,7 @@ export default function TimingInspectorSection({
           : audioPresentationCopy(clip, rampActive)}
       </span>
       {retimable && (
-        <SpeedRampEditor clip={clip} locked={locked} linkedCount={members.length} localPlayhead={localPlayhead} />
+        <SpeedRampEditor key={clip.id} clip={clip} locked={locked} linkedCount={members.length} localPlayhead={localPlayhead} />
       )}
       <span
         id="inspector-speed-status"

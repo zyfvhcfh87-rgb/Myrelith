@@ -344,6 +344,8 @@ export function useClipGestureSession({
   const rawDeltaFromEvent = (event: ReactPointerEvent<HTMLDivElement>): number => {
     const active = session.current as GestureSession
     const raw = Math.round((event.clientX - active.pointerStartX) / zoom)
+    // A click or a return to the original handle must preserve overlapping fades.
+    if (raw === 0) return 0
     return Math.min(active.maxDelta, Math.max(active.minDelta, raw))
   }
 

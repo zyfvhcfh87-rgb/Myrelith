@@ -8,6 +8,9 @@ import { setActiveLocalProjectBindingId } from './localProjectProvenance'
 import { alignmentAsset } from '../test/fixtures/alignmentAssets'
 import { applyMulticamDefinitionEdit } from '../domain/multicamOperations'
 import type { AudioAlignmentServiceResult } from './audioAlignmentService'
+import { useConfirmDialogStore } from '../state/confirmDialogStore'
+import { resolveDialog } from './confirmDialogController'
+import { clearSettingsStorage } from './settingsStorageController'
 import { MediaJobScheduler } from './mediaJobScheduler'
 
 const owners: MulticamAlignmentController[] = []
@@ -60,6 +63,19 @@ test('preview leaves document/history untouched; corrected offsets apply once an
   expect(useDocumentStore.getState().project).toEqual(after.project)
   expect(JSON.stringify(after.project)).not.toMatch(/cacheKey|fingerprint|pairKey|decodePolicy/)
 })
+test('clearing Whisper leaves a completed alignment proposal intact and applicable', async () => {
+  const { controller, settings, deps, definition } = fixture()
+  await controller.analyze(settings)
+  const ready = useMulticamAlignmentStore.getState()
+  expect(ready.phase).toBe('ready')
+  const clear = clearSettingsStorage('speech')
+  resolveDialog(useConfirmDialogStore.getState().queue[0]!.id, true)
+  await expect(clear).resolves.toBe(true)
+  expect(deps.audio.cancelAndDrain).not.toHaveBeenCalled()
+  expect(useMulticamAlignmentStore.getState()).toBe(ready)
+  expect(controller.apply([{ angleId: definition.angles[1].id, coverageStartFrame: 24 }])).toBe(true)
+})
+
 test('apply ignores an unselected leftover offline angle', async () => {
   const f = fixture()
   await f.controller.analyze(f.settings)

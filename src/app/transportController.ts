@@ -130,6 +130,7 @@ interface ControllerState {
   audioSession: TimelineAudioPlaybackSession | null
   audioLease: MediaResourceLease | null
   startupAbort: AbortController | null
+  internalPlayheadWrite: boolean
   playbackRate: number
   playGeneration: number
   audioPlanKey: string
@@ -146,7 +147,6 @@ interface ControllerState {
 }
 
 interface VoiceoverPlayback {
-  internalPlayheadWrite: boolean
   /** The play/pause toggle ends the take normally instead of interrupting it. */
   requestStop(): void
   release(): void
@@ -168,6 +168,7 @@ const state: ControllerState = {
   audioSession: null,
   audioLease: null,
   startupAbort: null,
+  internalPlayheadWrite: false,
   playbackRate: 1,
   playGeneration: 0,
   audioPlanKey: '',
@@ -182,6 +183,8 @@ const state: ControllerState = {
   voiceover: null,
 }
 
+// Monitor ownership changes immediately, but the retired decoders can outlive it.
+let sourceDrain: Promise<void> | null = null
 let stopSourcePlaybackClock = (): void => {}
 let drainSourcePlaybackClock = async (): Promise<void> => {}
 
@@ -226,9 +229,9 @@ function playbackRange(duration: number) {
   const { loopPlayback, timelineInFrame, timelineOutExclusive } = useTransportStore.getState()
   const loop = loopPlayback && state.playbackRate === 1 && duration > 0
   const start = timelineInFrame ?? 0
-  const end = timelineOutExclusive ?? duration
+  const end = Math.min(timelineOutExclusive ?? duration, duration)
   if (loop && Number.isSafeInteger(start) && Number.isSafeInteger(end)
-    && start >= 0 && start < end && end <= duration) return { loop, start, end }
+    && start >= 0 && start < end) return { loop, start, end }
   return { loop, start: 0, end: duration }
 }
 
@@ -412,6 +415,12 @@ function cancelPlaybackWork(): void {
   stopAudioSession()
 }
 
+function publishPlaybackFrame(frame: number): void {
+  state.internalPlayheadWrite = true
+  try { useTransportStore.getState().setPlayheadFrame(frame) }
+  finally { state.internalPlayheadWrite = false }
+}
+
 function ensureEngine(): PlaybackEngine {
   if (state.engine) return state.engine
 
@@ -423,16 +432,9 @@ function ensureEngine(): PlaybackEngine {
     onFrame: (frame) => {
       // Clamp against the CURRENT duration — edits may have shortened the
       // doc since start(). Reaching the end (either way) parks and pauses.
-      const voiceover = state.voiceover
-      const last = voiceover ? frame : lastFrame()
-      if (frame > last) {
-        useTransportStore.getState().setPlayheadFrame(Math.min(frame, last))
-        pause()
-      } else {
-        if (voiceover) voiceover.internalPlayheadWrite = true
-        try { useTransportStore.getState().setPlayheadFrame(frame) }
-        finally { if (voiceover) voiceover.internalPlayheadWrite = false }
-      }
+      const last = state.voiceover ? frame : lastFrame()
+      publishPlaybackFrame(Math.min(frame, last))
+      if (frame > last) pause()
     },
     onEnded: () => {
       if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
@@ -440,9 +442,12 @@ function ensureEngine(): PlaybackEngine {
     },
   })
   state.unsubscribes.push(
-    // A scrub gesture takes over the playhead — playback yields.
+    // Scrubs and direct UI seeks (e.g. clicking a ruler marker) take precedence
+    // over a running clock or an audio session already primed for another frame.
     useTransportStore.subscribe((s, prev) => {
-      if (s.isScrubbing && !prev.isScrubbing) pause()
+      const externalSeek = !state.voiceover && !state.internalPlayheadWrite
+        && s.playheadFrame !== prev.playheadFrame && (state.engine?.isRunning || state.startupAbort !== null)
+      if (externalSeek || (s.isScrubbing && !prev.isScrubbing)) pause()
       else if (!state.voiceover && s.isPlaying && state.playbackRate === 1 && (
         s.loopPlayback !== prev.loopPlayback || (s.loopPlayback && (
           s.timelineInFrame !== prev.timelineInFrame || s.timelineOutExclusive !== prev.timelineOutExclusive
@@ -512,10 +517,11 @@ export function configureTransport(deps: Partial<TransportDeps>): void {
 }
 
 function startAdmittedPlayback(
-  fromFrame: number,
+  engine: PlaybackEngine,
   unlockedContext?: Promise<unknown>,
 ): void {
   const transport = useTransportStore.getState()
+  const fromFrame = transport.playheadFrame
   const documentState = useDocumentStore.getState()
   const doc = documentState.doc
   const durationFrames = docDurationFrames(doc)
@@ -530,15 +536,6 @@ function startAdmittedPlayback(
   const from = loop && (fromFrame < start || fromFrame >= end)
     ? start : Math.min(end - 1, Math.max(0, fromFrame))
   if (from !== transport.playheadFrame) transport.setPlayheadFrame(from)
-  let engine: PlaybackEngine
-  try {
-    engine = ensureEngine()
-  } catch (cause) {
-    warnAudio('playback clock initialization failed', cause)
-    transport.setIsPlaying(false)
-    stopAudioMeter('unavailable', 'Playback levels unavailable')
-    return
-  }
   const context = state.clockCtx
   if (!context) {
     transport.setIsPlaying(false)
@@ -664,24 +661,55 @@ function startAdmittedPlayback(
   state.tasks.track(playbackTask)
 }
 
-/** Every start and restart passes this barrier; edits cannot bypass a pending drain. */
-function startPlayback(from: number, unlockedContext?: Promise<unknown>): void {
-  const speechDrain = beginSpeechRetirement('Program playback')
-  if (!speechDrain) { startAdmittedPlayback(from, unlockedContext); return }
-  const generation = ++state.playGeneration
-  let resumed = unlockedContext
-  if (!resumed) {
-    try { resumed = Promise.resolve(ensureClock().resume()) }
-    catch (cause) { resumed = Promise.reject(cause) }
+/** Keep both sides of a handoff pending even if one of them fails first. */
+async function drainPlaybackOwners(owners: Array<Promise<void> | null>): Promise<void> {
+  const results = await Promise.allSettled(owners)
+  for (const result of results) if (result.status === 'rejected') throw result.reason
+}
+
+/** Every start and restart passes this barrier, including a second shuttle key. */
+function startPlayback(sourceWasPlaying = false): void {
+  const transport = useTransportStore.getState()
+  if (transport.isScrubbing) { pause(); return }
+  // Install scrub and sequence cancellation before the first asynchronous handoff.
+  let engine: PlaybackEngine
+  try {
+    engine = ensureEngine()
+  } catch (cause) {
+    warnAudio('playback clock initialization failed', cause)
+    transport.setIsPlaying(false)
+    stopAudioMeter('unavailable', 'Playback levels unavailable')
+    return
   }
+  const generation = ++state.playGeneration
+  const { activeSequenceId } = useDocumentStore.getState()
+  if (sourceWasPlaying) {
+    const drain = drainPlaybackOwners([sourceDrain, drainSourcePreviewPlayback(), drainSourcePlaybackClock()])
+    sourceDrain = drain
+    const release = () => { if (sourceDrain === drain) sourceDrain = null }
+    void drain.then(release, release)
+  }
+  const speechDrain = beginSpeechRetirement('Program playback')
+  if (!sourceDrain && !speechDrain) { startAdmittedPlayback(engine); return }
+
+  // Unlock from the original user gesture, even when decoder admission must wait.
+  let resumed: Promise<unknown>
+  try { resumed = Promise.resolve(ensureClock().resume()) }
+  catch (cause) { resumed = Promise.reject(cause) }
   void resumed.catch(() => undefined)
-  const admissionTask = speechDrain.then(() => {
-    if (generation !== state.playGeneration || !useTransportStore.getState().isPlaying) return
-    startAdmittedPlayback(useTransportStore.getState().playheadFrame, resumed)
+  const admissionTask = drainPlaybackOwners([sourceDrain, speechDrain]).then(() => {
+    const live = useTransportStore.getState()
+    if (generation !== state.playGeneration || !live.isPlaying) return
+    if (live.isScrubbing || useDocumentStore.getState().activeSequenceId !== activeSequenceId) {
+      pause()
+      return
+    }
+    // Read the live playhead and loop bounds after both drains have settled.
+    startAdmittedPlayback(engine, resumed)
   }).catch(cause => {
     if (generation !== state.playGeneration || !useTransportStore.getState().isPlaying) return
-    warnAudio('Speech playback handoff failed', cause)
-    useTransportStore.getState().setIsPlaying(false)
+    warnAudio('Playback resource handoff failed', cause)
+    pause()
   })
   state.tasks.track(admissionTask)
 }
@@ -690,9 +718,8 @@ function restartPlayback(): void {
   if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
   const transport = useTransportStore.getState()
   if (!transport.isPlaying) return
-  const frame = transport.playheadFrame
   cancelPlaybackWork()
-  startPlayback(frame)
+  startPlayback()
 }
 
 /**
@@ -715,6 +742,7 @@ export function stepProgramShuttle(key: 'j' | 'k' | 'l'): void {
 
 function playAtRate(rate: number): void {
   if (state.voiceover) { state.voiceover.interrupt('transport-changed'); return }
+  if (useTransportStore.getState().isScrubbing) return
   const source = useSourceMonitorStore.getState()
   const sourceWasPlaying = source.playbackOwner === 'source'
     || (source.session?.shuttleStep ?? 0) !== 0
@@ -734,38 +762,7 @@ function playAtRate(rate: number): void {
   if (from !== transport.playheadFrame) transport.setPlayheadFrame(from)
 
   transport.setIsPlaying(true)
-  if (!sourceWasPlaying) {
-    startPlayback(from)
-    return
-  }
-
-  let unlockedContext: Promise<unknown>
-  try {
-    unlockedContext = Promise.resolve(ensureClock().resume())
-  } catch (cause) {
-    unlockedContext = Promise.reject(cause)
-  }
-  void unlockedContext.catch(() => undefined)
-  const admissionGeneration = state.playGeneration
-  const admissionTask = (async () => {
-    await Promise.all([
-      drainSourcePreviewPlayback(),
-      drainSourcePlaybackClock(),
-    ])
-    if (
-      admissionGeneration !== state.playGeneration
-      || !useTransportStore.getState().isPlaying
-    ) return
-    startPlayback(from, unlockedContext)
-  })().catch((cause) => {
-    if (
-      admissionGeneration !== state.playGeneration
-      || !useTransportStore.getState().isPlaying
-    ) return
-    warnAudio('Playback resource handoff failed', cause)
-    useTransportStore.getState().setIsPlaying(false)
-  })
-  state.tasks.track(admissionTask)
+  startPlayback(sourceWasPlaying)
 }
 
 /** Stop advancing; the playhead stays exactly where it is. */
@@ -874,7 +871,6 @@ export function armVoiceoverTransport(options: {
   let unsubscribe = () => {}
   let retired = false
   const mode: VoiceoverPlayback = {
-    internalPlayheadWrite: false,
     requestStop: () => {
       if (retired) return
       if (options.onStopRequested) options.onStopRequested()
@@ -902,14 +898,12 @@ export function armVoiceoverTransport(options: {
   // Install project/media/device listeners before asynchronous audio priming.
   ensureEngine()
   unsubscribe = useTransportStore.subscribe((next, previous) => {
-    if (state.voiceover !== mode || mode.internalPlayheadWrite) return
+    if (state.voiceover !== mode || state.internalPlayheadWrite) return
     if (next.playheadFrame !== previous.playheadFrame ||
       (next.isScrubbing && !previous.isScrubbing) ||
       (!next.isPlaying && previous.isPlaying)) mode.interrupt('transport-changed')
   })
-  mode.internalPlayheadWrite = true
-  try { transport.setPlayheadFrame(startFrame) }
-  finally { mode.internalPlayheadWrite = false }
+  publishPlaybackFrame(startFrame)
   transport.setIsPlaying(true)
   const generation = ++state.playGeneration
   state.startupAbort = abort
@@ -995,16 +989,20 @@ export function togglePlayback(): void {
   else play()
 }
 
+/** Explicit jumps also cancel any pending startup. Markers may lie beyond content. */
+export function seekToFrame(frame: number): void {
+  pause()
+  useTransportStore.getState().setPlayheadFrame(frame)
+}
+
 /**
  * Nudge the playhead by a signed number of frames (buttons use ±1),
  * clamped to [0, last content frame]. Stepping while playing pauses
  * first — the standard NLE gesture for "let me look at this frame".
  */
 export function stepFrame(delta: number): void {
-  pause()
-  const transport = useTransportStore.getState()
-  const next = Math.min(lastFrame(), Math.max(0, transport.playheadFrame + delta))
-  transport.setPlayheadFrame(next)
+  const frame = useTransportStore.getState().playheadFrame
+  seekToFrame(Math.min(lastFrame(), Math.max(0, frame + delta)))
 }
 
 /**

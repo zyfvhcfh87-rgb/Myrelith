@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { EDITOR_COMMAND_DEFINITIONS, type EditorCommandDefinition } from '../app/editorCommands'
+import { EDITOR_COMMAND_DEFINITIONS, shortcutForCommand, type EditorCommandDefinition } from '../app/editorCommands'
 import { applyPwaUpdate, promptPwaInstall } from '../app/pwaController'
 import { requestConfirm } from '../app/confirmDialogController'
 import {
@@ -94,12 +94,13 @@ function Shortcuts() {
   const query = search.trim().toLowerCase()
   const groups = new Map<string, EditorCommandDefinition[]>()
   for (const command of EDITOR_COMMAND_DEFINITIONS) {
-    const { category, label, keywords, shortcut } = command
+    const { category, label, keywords } = command
+    const shortcut = shortcutForCommand(command.id)
     if (!shortcut) continue
     const terms = [category, label, ...keywords, shortcut.label, shortcut.ariaKeyShortcuts]
     if (!terms.some(term => term.toLowerCase().includes(query))) continue
     const group = groups.get(category) ?? []
-    group.push(command)
+    group.push({ ...command, shortcut })
     groups.set(category, group)
   }
 

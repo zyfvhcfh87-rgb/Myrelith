@@ -86,3 +86,45 @@ test('delete and ripple close linked selections atomically, counting each durati
   expect(deleteClips(doc, ['first', 'source'], true)).toBe(doc)
   expect(deleteClips(doc, ['first', 'missing'])).toBe(doc)
 })
+
+test.each([true, false])('ripple cannot move one compound lane past an untouched audio partner (locked %s)', locked => {
+  const doc = attributeProject().sequences[0]
+  const video = doc.tracks[0]
+  const audio = doc.tracks.find(track => track.kind === 'audio')!
+  const pair = {
+    kind: 'sequence' as const, sequenceId: 'child', name: 'Compound', sourceStartFrame: 0,
+    linkGroupId: 'pair', timelineRange: { startFrame: 60, durationFrames: 100 },
+  }
+  video.clips = [attributeClip('intro')]
+  video.sequenceInstances = [{ ...pair, id: 'video' }]
+  audio.sequenceInstances = [{ ...pair, id: 'audio' }]
+  audio.locked = locked
+  expect(deleteClips(doc, ['intro'], true)).toBe(doc)
+  expect(deleteClips(doc, ['intro']).tracks[0].clips).toEqual([])
+  expect(video.sequenceInstances[0].timelineRange.startFrame).toBe(60)
+
+  audio.clips = [attributeClip('lead')]
+  const result = deleteClips(doc, ['intro', 'lead'], true)
+  if (locked) expect(result).toBe(doc)
+  else expect(result.tracks.flatMap(track => track.sequenceInstances ?? [])
+    .map(item => item.timelineRange.startFrame)).toEqual([0, 0])
+})
+
+test('ripple checks surviving ordinary and multicam links, including lanes with unequal removals', () => {
+  const doc = attributeProject().sequences[0]
+  const video = doc.tracks[0]
+  const audio = doc.tracks.find(track => track.kind === 'audio')!
+  video.clips = [attributeClip('intro'), attributeClip('second', 60), { ...attributeClip('v', 120), linkGroupId: 'av' }]
+  audio.clips = [attributeClip('lead'), { ...attributeClip('a', 130), linkGroupId: 'av' }]
+  const ids = ['intro', 'second', 'lead']
+  expect(deleteClips(doc, ids, true)).toBe(doc)
+  video.clips.pop()
+  audio.clips.pop()
+  const pair = {
+    kind: 'multicam' as const, multicamId: 'cameras', name: 'Multicam', sourceStartFrame: 0,
+    linkGroupId: 'av', timelineRange: { startFrame: 120, durationFrames: 60 },
+  }
+  video.multicamInstances = [{ ...pair, id: 'video' }]
+  audio.multicamInstances = [{ ...pair, id: 'audio' }]
+  expect(deleteClips(doc, ids, true)).toBe(doc)
+})

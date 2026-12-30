@@ -30,7 +30,7 @@ export interface GestureBounds {
 
 export type AssetDurationFramesForClip = (clip: Clip) => number
 
-/** Legal signed-delta interval for one clip. Every valid interval contains 0. */
+/** Bounds for intentional edits. Overlapping existing fades can exclude zero. */
 export function gestureBoundsForClip(
   clip: Clip,
   mode: GestureMode,
@@ -162,8 +162,7 @@ export function gestureMembersBounds(
     maxDelta = Math.min(maxDelta, bounds.maxDelta)
   }
 
-  // A valid document makes every member interval contain zero. Fail closed if
-  // malformed external state somehow violates that premise.
+  // Fail closed on an empty intersection.
   return minDelta <= maxDelta
     ? { minDelta, maxDelta }
     : { minDelta: 0, maxDelta: 0 }

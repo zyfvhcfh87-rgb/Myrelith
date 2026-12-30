@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { SPEECH_CACHE_PREFIX, SPEECH_MODEL, SPEECH_REGISTRY } from '../domain/speechModel'
 import { useConfirmDialogStore } from '../state/confirmDialogStore'
+import { captionTranscription } from './captionTranscriptionController'
 import { analysisStorage } from './analysisStorage'
 import { resetConfirmDialogs, resolveDialog } from './confirmDialogController'
 import { derivedDataIsClearing, registerDerivedDataOwner } from './derivedDataOwners'
@@ -94,6 +95,7 @@ test.each(['analysis', 'speech', 'proxies', 'all'] as const)('confirms and limit
   const recent = vi.spyOn(localProjectStorage, 'forgetRecentProject')
   const drain = vi.fn(async () => { expect(derivedDataIsClearing()).toBe(true) })
   const unregister = registerDerivedDataOwner(drain)
+  const speech = vi.spyOn(captionTranscription, 'cancel').mockResolvedValue()
   try {
     const cancel = clearSettingsStorage(kind)
     const active = () => useConfirmDialogStore.getState().queue[0]!
@@ -105,7 +107,11 @@ test.each(['analysis', 'speech', 'proxies', 'all'] as const)('confirms and limit
     const clear = clearSettingsStorage(kind)
     resolveDialog(active().id, true)
     await expect(clear).resolves.toBe(true)
-    expect(drain).toHaveBeenCalledOnce()
+    expect(drain).toHaveBeenCalledTimes(Number(kind !== 'speech'))
+    if (kind === 'speech') {
+      expect(speech).toHaveBeenCalledOnce()
+      expect(speech).toHaveBeenCalledBefore(cacheDelete)
+    }
     expect(derivedDataIsClearing()).toBe(false)
     expect(analysis).toHaveBeenCalledTimes(Number(kind === 'all' || kind === 'analysis'))
     expect(clearAllProxies).toHaveBeenCalledTimes(Number(kind === 'all' || kind === 'proxies'))
@@ -115,4 +121,20 @@ test.each(['analysis', 'speech', 'proxies', 'all'] as const)('confirms and limit
   } finally {
     unregister()
   }
+})
+
+test('failed speech retirement keeps the model and releases the scoped cleanup owner', async () => {
+  mockCaches()
+  const cancel = vi.spyOn(captionTranscription, 'cancel').mockRejectedValueOnce(new Error('Speech still running'))
+    .mockResolvedValue()
+  const clear = clearSettingsStorage('speech')
+  resolveDialog(useConfirmDialogStore.getState().queue[0]!.id, true)
+  await expect(clear).rejects.toThrow('Speech still running')
+  expect(cacheDelete).not.toHaveBeenCalled()
+  expect(derivedDataIsClearing()).toBe(false)
+  const retry = clearSettingsStorage('speech')
+  resolveDialog(useConfirmDialogStore.getState().queue[0]!.id, true)
+  await expect(retry).resolves.toBe(true)
+  expect(cancel).toHaveBeenCalledTimes(2)
+  expect(cacheDelete.mock.calls).toEqual([[cacheName], [SPEECH_REGISTRY]])
 })

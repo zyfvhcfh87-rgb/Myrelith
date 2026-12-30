@@ -2,6 +2,8 @@ import { copyClips, duplicateClips, pasteClips } from '../domain/operations'
 import type { SequenceIdFactory } from '../domain/projectSequences'
 import type { TitleBudgetOwner } from '../domain/titleBudgets'
 import { useDocumentStore } from '../state/documentStore'
+import { useSequenceInstanceSelectionStore } from '../state/sequenceInstanceSelectionStore'
+import { useMulticamSelectionStore } from '../state/multicamSelectionStore'
 import { useTransportStore } from '../state/transportStore'
 import { animationRetentionError } from './projectAnimationRetention'
 import { commitPortableProjectEdit } from './portableProjectEdit'
@@ -37,6 +39,10 @@ export function placeClips(duplicateIds?: readonly string[]): string | null {
     : retainedClipData && pasteClips(project, activeSequenceId, retainedClipData.clipboard, transport.playheadFrame, fresh)
   if (!result) return 'No compatible unlocked tracks have space, or the edit exceeds project limits.'
   const error = commitPortableProjectEdit(project, projectGeneration, result.project)
-  if (!error) transport.setClipSelection(result.clipIds)
+  if (!error) {
+    useSequenceInstanceSelectionStore.getState().setSelectedInstanceId(null)
+    useMulticamSelectionStore.getState().setSelectedInstanceId(null)
+    transport.setClipSelection(result.clipIds)
+  }
   return error
 }
