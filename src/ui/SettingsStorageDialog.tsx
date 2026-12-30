@@ -27,6 +27,7 @@ function AppStatus() {
 function Preferences() {
   const duration = usePreferencesStore(state => state.defaultStillImageDurationMicroseconds)
   const snapping = usePreferencesStore(state => state.snappingEnabled)
+  const followPlayhead = usePreferencesStore(state => state.followPlayhead)
   const { installPromptAvailable, updateAvailable, isStandalone } = usePwaStore()
   const [error, setError] = useState('')
   const [seconds, setSeconds] = useState(String(duration / 1_000_000))
@@ -56,6 +57,13 @@ function Preferences() {
           }} />
         </label>
         <p>Hold Alt while moving a clip to bypass snapping.</p>
+        <label className="settings-row">
+          <span>Follow playhead during playback</span>
+          <input type="checkbox" checked={followPlayhead} onChange={event => {
+            usePreferencesStore.getState().setFollowPlayhead(event.currentTarget.checked)
+          }} />
+        </label>
+        <p>Automatically page the timeline when playback passes the visible edge.</p>
       </div>
       <h3>Offline &amp; installation</h3>
       <div className="settings-card">

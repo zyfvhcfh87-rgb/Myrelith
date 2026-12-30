@@ -66,9 +66,12 @@ test('updates preferences, rejects invalid input, and keeps installation and upd
   expect(duration).toHaveAttribute('aria-invalid', 'true')
   fireEvent.blur(duration)
   expect(duration).toHaveValue(2.25)
-  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Enable timeline snapping by default/i }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Follow playhead during playback/i }))
   expect(usePreferencesStore.getState()).toMatchObject({
-    defaultStillImageDurationMicroseconds: 2_250_000, snappingEnabled: false,
+    defaultStillImageDurationMicroseconds: 2_250_000,
+    snappingEnabled: false,
+    followPlayhead: false,
   })
   expect(screen.getByText(/Offline access ready/)).toBeVisible()
   fireEvent.click(screen.getByText('Install App'))
